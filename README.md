@@ -12,6 +12,7 @@ You need to install the following components:
 - clang
 - cmake
 - make
+- python3
 
 Execute the following commands in the project root directory:
 1. `mkdir build && cd build`
@@ -21,6 +22,11 @@ Execute the following commands in the project root directory:
 
 ## Project Directory Structure
 - `include`: System header files
+- `lib`: Common libraries
+- `config`: Build and runtime configuration
+- `disk`: Precompiled images and binaries required for building the project
+- `scripts`: Build helper scripts
+- `LICENSES`: Third-party licenses
 - `kernel`: Kernel main directory
   - `kernel/include`: Kernel internal public header files
   - `kernel/init`: Kernel initialization
@@ -29,11 +35,14 @@ Execute the following commands in the project root directory:
   - `kernel/arch/${ARCH}/include/asm`: Architecture‑specific headers provided to generic code
   - `kernel/mm`: Generic memory management
   - `kernel/task`: Task management
+  - `kernel/exec`: Program execution and loading
   - `kernel/sync`: Synchronization primitives
   - `kernel/ipc`: Inter‑process communication
+  - `kernel/syscall`: System calls
   - `kernel/time`: Time subsystem
   - `kernel/lib`: Kernel utility library
   - `kernel/drivers`: Device drivers
+  - `kernel/block`: Block device layer
   - `kernel/fs`: File system
   - `kernel/test`: Testing module
 

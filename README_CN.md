@@ -12,6 +12,7 @@ ShiziOS 是一个轻量级的操作系统。目前仅支持 x86_64 架构，使�
 - clang
 - cmake
 - make
+- python3
 
 在项目根目录下执行以下命令：
 1. `mkdir build && cd build`
@@ -21,6 +22,11 @@ ShiziOS 是一个轻量级的操作系统。目前仅支持 x86_64 架构，使�
 
 ## 项目目录说明
 - `include`：系统头文件
+- `lib`：公共库
+- `config`：构建与运行配置
+- `disk`：预编译镜像与编译项目需要的二进制
+- `scripts`：构建辅助脚本
+- `LICENSES`：第三方许可证
 - `kernel`：内核主目录
   - `kernel/include`：内核内部公共头文件
   - `kernel/init`：内核初始化
@@ -29,11 +35,14 @@ ShiziOS 是一个轻量级的操作系统。目前仅支持 x86_64 架构，使�
   - `kernel/arch/${ARCH}/include/asm`：架构相关提供给通用的头文件
   - `kernel/mm`：通用内存管理
   - `kernel/task`：任务管理
+  - `kernel/exec`：程序执行与加载
   - `kernel/sync`：同步原语
   - `kernel/ipc`：进程间通信
+  - `kernel/syscall`：系统调用
   - `kernel/time`：时间子系统
   - `kernel/lib`：内核库函数
   - `kernel/drivers`：设备驱动
+  - `kernel/block`：块设备层
   - `kernel/fs`：文件系统
   - `kernel/test`：测试模块
 
