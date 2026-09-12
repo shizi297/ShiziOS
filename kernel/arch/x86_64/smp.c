@@ -41,6 +41,8 @@ per_cpu *per_cpu_ptr = NULL;
 
 atomic_bool bp_init = false;
 
+static spinlock_t irq_table_lock = SPIN_LOCK_INIT;
+
 /**
  * 存放逻辑cpuid对应的apicid
  * 
@@ -365,8 +367,9 @@ bool smp_irq_register_handler(uint8_t vector, uint64_t handler_addr) {
         return false;
     }
     
-    // 更新数组，让中断处理函数知道位置
+    spin_lock(&irq_table_lock);
     irq_table[vector] = handler_addr;
+    spin_unlock(&irq_table_lock);
     
     return true;
 }
@@ -383,8 +386,9 @@ void smp_irq_unregister_handler(uint8_t vector) {
         return;
     }
 
-    // 恢复默认值
+    spin_lock(&irq_table_lock);
     irq_table[vector] = 0;
+    spin_unlock(&irq_table_lock);
 }
 
 /**
@@ -398,13 +402,18 @@ ku32 smp_irq_alloc_handler(uint64_t handler_addr) {
     if (handler_addr == 0)
         return (ku32)K_ERR(-EINVAL);
 
+    spin_lock(&irq_table_lock);
+
     for (int vector = 32; vector < 256; vector++) {
         if (irq_table[vector] == 0) {
             irq_table[vector] = handler_addr;
+            spin_unlock(&irq_table_lock);
             uint32_t irq_vector = (uint32_t)vector;
             return (ku32)K_OK(irq_vector);
         }
     }
+
+    spin_unlock(&irq_table_lock);
 
     return (ku32)K_ERR(-ENOSPC);
 }

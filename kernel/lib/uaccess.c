@@ -4,7 +4,6 @@
  */
 
 #include <uaccess.h>
-#include <string.h>
 
 /*
  * 从用户空间复制数据到内核空间

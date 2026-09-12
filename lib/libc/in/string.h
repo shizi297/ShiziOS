@@ -1,7 +1,7 @@
 #ifndef STRING_H
 #define STRING_H
 
-#include <string.h>
+#include <libc/string.h>
 #include <in/features.h>
 
 hidden void *__memrchr(const void *, int, size_t);

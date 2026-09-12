@@ -1,4 +1,4 @@
-#include <stdlib.h>
+#include <libc/stdlib.h>
 #include <in/string.h>
 
 char *strdup(const char *s)
