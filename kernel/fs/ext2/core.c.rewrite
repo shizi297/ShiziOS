@@ -3332,8 +3332,8 @@ static kptr ext2_mount(
     dev = vfs_inode_get_rdev(dev_file->path.dentry->inode);
 
     // 设备路径解析完成，释放文件系统上下文
-    vfs_path_put(root);
-    vfs_path_put(pwd);
+    vfs_path_release(root);
+    vfs_path_release(pwd);
 
     if (!dev) {
         err = -ENODEV;
@@ -3516,8 +3516,8 @@ out_close_dev:
     if (dev_file)
         vfs_close(dev_file);
 out_put_fs:
-    vfs_path_put(root);
-    vfs_path_put(pwd);
+    vfs_path_release(root);
+    vfs_path_release(pwd);
     return (kptr)K_ERR(err);
 }
 

@@ -4,9 +4,14 @@
 add_library(kernel_fs STATIC)
 
 # 添加当前目录源文件
-file(GLOB ROOT_SOURCES "*.c")
-if(ROOT_SOURCES)
-    target_sources(kernel_fs PRIVATE ${ROOT_SOURCES})
+file(GLOB ROOT_C_SOURCES "*.c")
+if(ROOT_C_SOURCES)
+    target_sources(kernel_fs PRIVATE ${ROOT_C_SOURCES})
+endif()
+
+file(GLOB ROOT_CXX_SOURCES "*.cpp")
+if(ROOT_CXX_SOURCES)
+    target_sources(kernel_fs PRIVATE ${ROOT_CXX_SOURCES})
 endif()
 
 # 遍历子目录，添加子模块
