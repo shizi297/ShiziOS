@@ -11,6 +11,7 @@
 #include <mutex.h>
 #include <dynarr.h>
 #include <asm/processor.h>
+#include <kobj/utils.h>
 
 #define EXEC_PRINT(str) \
     printk("[TIME]" str "\n")
@@ -29,10 +30,43 @@ struct exec_load_frame {
     struct binfmt *fmt;                 // 匹配的加载器
     struct exec_loader_info *info;      // 加载器返回的信息
     char *path;                         // 该层文件的路径
-    struct file *file;                  // 已打开的文件（用于解析）
+    FileRef file;                       // 已打开的文件（用于解析）
     uint32_t mapped_count;              // 已映射的段数量（用于回滚）
     uintptr_t base;                     // 该层的加载基址（用于 AT_BASE）
 };
+
+/*
+ * 打开文件并填充 FileRef
+ *
+ * @param path 文件路径
+ * @param pwd 当前工作目录
+ * @param out_file 输出 FileRef 指针
+ */
+static int exec_file_open(
+    const char *path,
+    const Path *pwd,
+    FileRef *out_file
+) {
+    open_how_t how = {
+        .flags = O_RDONLY,
+    };
+
+    int err = vfs_open(out_file, path, &how, pwd);
+    if (err)
+        return err;
+
+    return 0;
+}
+
+/*
+ * 关闭文件并清空残留状态
+ *
+ * @param file_ref 要关闭的 FileRef 指针
+ */
+static void exec_file_close(FileRef *file_ref) {
+    vfs_close(file_ref);
+    *file_ref = (FileRef){0};
+}
 
 /*
  * 构造用户栈
@@ -46,9 +80,10 @@ struct exec_load_frame {
  * @param phent 程序头条目大小
  * @param is_elf 0=ELF，非0=其他格式
  * @param interp_base 解释器加载基址（0 表示静态链接）
- * @param out_stack_top 输出：布局后的栈顶地址
+ *
+ * @return 成功返回布局后的栈顶地址，失败返回错误码
  */
-static int exec_setup_user_stack(
+static kuptr exec_setup_user_stack(
     uintptr_t stack_top,
     const char **argv,
     const char **envp,
@@ -57,8 +92,7 @@ static int exec_setup_user_stack(
     uint32_t phnum,
     uint32_t phent,
     uint32_t is_elf,
-    uintptr_t interp_base,
-    uintptr_t *out_stack_top
+    uintptr_t interp_base
 ) {
     uint64_t argc = 0;
     uint64_t envc = 0;
@@ -87,7 +121,7 @@ static int exec_setup_user_stack(
 
     // 收集 auxv 条目
     dynarr_t *auxv = dynarr_create(sizeof(auxv_entry_t), 0);
-    if (!auxv) return -ENOMEM;
+    if (!auxv) return (kuptr)K_ERR(-ENOMEM);
 
     auxv_entry_t auxv_entry;
     uint64_t platform_index = 0;
@@ -205,17 +239,10 @@ static int exec_setup_user_stack(
     // 设置 argc
     *(uint64_t *)stack_ptr = argc;
 
-    *out_stack_top = stack_ptr;
-
     dynarr_destroy(auxv);
-    return 0;
+    return (kuptr)K_OK(stack_ptr);
 }
 
-/*
- * 注册一个加载器到框架
- *
- * @param fmt 加载器结构体指针
- */
 void exec_register_binfmt(struct binfmt *fmt) {
     if (!fmt || !fmt->load) return;
     mutex_lock(&binfmt_ctx.lock);
@@ -225,11 +252,6 @@ void exec_register_binfmt(struct binfmt *fmt) {
     if (fmt->name) EXEC_REGISTER_PRINT(fmt->name);
 }
 
-/*
- * 从框架注销一个加载器
- *
- * @param fmt 加载器结构体指针
- */
 void exec_unregister_binfmt(struct binfmt *fmt) {
     if (!fmt) return;
     mutex_lock(&binfmt_ctx.lock);
@@ -237,7 +259,6 @@ void exec_unregister_binfmt(struct binfmt *fmt) {
     mutex_unlock(&binfmt_ctx.lock);
 }
 
-// 初始化
 void exec_init(void) {
     mutex_init(&binfmt_ctx.lock);
     INIT_LIST_HEAD(&binfmt_ctx.head);
@@ -246,23 +267,10 @@ void exec_init(void) {
     EXEC_PRINT("exec init success");
 }
 
-/*
- * 加载可执行文件到指定的地址空间
- *
- * @param as 目标地址空间
- * @param path 可执行文件路径
- * @param pwd 当前工作目录
- * @param argv 命令行参数数组（以 NULL 结尾）
- * @param envp 环境变量数组（以 NULL 结尾）
- * @param stack_top 调用者分配的栈顶地址
- * @param out_stack_top 输出：布局后的栈顶地址
- *
- * @return 入口地址
- */
 kuptr exec_load(
     as_t *as,
     const char *path,
-    const struct path *pwd,
+    const Path *pwd,
     const char **argv,
     const char **envp,
     uintptr_t stack_top,
@@ -292,14 +300,14 @@ kuptr exec_load(
         frame = &stack[depth];
 
         // 打开当前文件
-        kptr file_res = vfs_open(frame->path, O_RDONLY, 0, pwd);
-        K_ERR_LABEL_AND_SAVE(file_res, err_open, ret);
-        frame->file = (struct file *)file_res.ptr;
+        ret = exec_file_open(frame->path, pwd, &frame->file);
+        if (ret)
+            goto err_open;
 
         // 解析当前文件
         mutex_lock(&binfmt_ctx.lock);
         list_for_each_entry(fmt, &binfmt_ctx.head, node) {
-            frame->info = fmt->load(frame->file);
+            frame->info = fmt->load(&frame->file);
             if (frame->info) break;
         }
         mutex_unlock(&binfmt_ctx.lock);
@@ -313,8 +321,7 @@ kuptr exec_load(
         frame->fmt = fmt;
 
         // 关闭文件（段映射由 vheap_file_alloc 独立打开）
-        vfs_close(frame->file);
-        frame->file = NULL;
+        exec_file_close(&frame->file);
 
         // 映射所有段
         for (uint32_t i = 0; i < frame->info->count; i++) {
@@ -382,7 +389,7 @@ kuptr exec_load(
     }
 
     // 构造用户栈
-    ret = exec_setup_user_stack(
+    kuptr stack_res = exec_setup_user_stack(
         stack_top,
         argv,
         envp,
@@ -391,12 +398,10 @@ kuptr exec_load(
         main_phnum,
         main_phent,
         main_is_elf,
-        interp_base,
-        out_stack_top
+        interp_base
     );
-    if (ret < 0) {
-        goto err_stack;
-    }
+    K_ERR_LABEL_AND_SAVE(stack_res, err_stack, ret);
+    *out_stack_top = (uintptr_t)stack_res.val;
 
     // 释放所有层的资源
     for (int i = 0; i <= depth; i++) {
@@ -405,14 +410,20 @@ kuptr exec_load(
             if (f->fmt && f->fmt->destroy) f->fmt->destroy(f->info);
             f->info = NULL;
         }
-        if (f->path) kheap_free(f->path);
+        if (KOBJ_VALID(&f->file)) {
+            exec_file_close(&f->file);
+        }
+        if (f->path) {
+            kheap_free(f->path);
+            f->path = NULL;
+        }
     }
 
     return (kuptr)K_OK(final_entry);
 
 err_stack:
 err_depth:
-    // 逆序释放所有层已映射的段
+    // 逆序释放所有层已映射的段和资源
     for (int i = depth; i >= 0; i--) {
         struct exec_load_frame *f = &stack[i];
         if (f->info && f->mapped_count > 0) {
@@ -421,9 +432,8 @@ err_depth:
                 vheap_free(as, (void *)seg->vaddr);
             }
         }
-        if (f->file) {
-            vfs_close(f->file);
-            f->file = NULL;
+        if (KOBJ_VALID(&f->file)) {
+            exec_file_close(&f->file);
         }
         if (f->info) {
             if (f->fmt && f->fmt->destroy) f->fmt->destroy(f->info);
@@ -434,6 +444,9 @@ err_depth:
             f->path = NULL;
         }
     }
+
+    return (kuptr)K_ERR(ret);
+
 err_map:
     // 回滚当前层已映射的段
     if (frame->info && frame->mapped_count > 0) {
@@ -442,15 +455,65 @@ err_map:
             vheap_free(as, (void *)seg->vaddr);
         }
     }
-err_parse:
-    // 关闭当前层文件，释放 info
-    if (frame->file) vfs_close(frame->file);
+    // 当前层文件尚未关闭时关闭
+    if (KOBJ_VALID(&frame->file)) {
+        exec_file_close(&frame->file);
+    }
     if (frame->info) {
         if (frame->fmt && frame->fmt->destroy) frame->fmt->destroy(frame->info);
         frame->info = NULL;
     }
+    if (frame->path) {
+        kheap_free(frame->path);
+        frame->path = NULL;
+    }
+
+    // 之前更深层已经加载的帧，需要回滚
+    for (int i = depth - 1; i >= 0; i--) {
+        struct exec_load_frame *f = &stack[i];
+        if (f->info && f->mapped_count > 0) {
+            for (uint32_t j = f->mapped_count; j > 0; j--) {
+                struct exec_segment *seg = &f->info->segments[j - 1];
+                vheap_free(as, (void *)seg->vaddr);
+            }
+        }
+        if (KOBJ_VALID(&f->file)) {
+            exec_file_close(&f->file);
+        }
+        if (f->info) {
+            if (f->fmt && f->fmt->destroy) f->fmt->destroy(f->info);
+            f->info = NULL;
+        }
+        if (f->path) {
+            kheap_free(f->path);
+            f->path = NULL;
+        }
+    }
+
+    return (kuptr)K_ERR(ret);
+
+err_parse:
+    // 关闭当前层文件，释放 info
+    if (KOBJ_VALID(&frame->file)) {
+        exec_file_close(&frame->file);
+    }
+    if (frame->info) {
+        if (frame->fmt && frame->fmt->destroy) frame->fmt->destroy(frame->info);
+        frame->info = NULL;
+    }
+    if (frame->path) {
+        kheap_free(frame->path);
+        frame->path = NULL;
+    }
+
+    return (kuptr)K_ERR(ret);
+
 err_open:
     // 释放当前层路径
-    if (frame->path) kheap_free(frame->path);
+    if (frame->path) {
+        kheap_free(frame->path);
+        frame->path = NULL;
+    }
+
     return (kuptr)K_ERR(ret);
 }

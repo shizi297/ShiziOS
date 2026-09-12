@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -28,7 +32,7 @@ typedef enum {
     TASK_WAKE_ON_EXIT      = 1 << 2,   // 子进程退出时唤醒父进程（通过 SIGCHLD）
 } task_create_flags_t;
 
-typedef enum : int {
+typedef enum {
     WNONE          = 0,
     WNOHANG        = 1U << 0,   // 非阻塞等待
     WUNTRACED      = 1U << 1,   // 也返回被停止的子进程
@@ -118,8 +122,8 @@ void task_exit(int code, bool signaled);
 // 提交一个工作任务
 void task_submit_work(void (*func)(void *), void *data);
 
-// 获取当前任务的文件系统上下文（使用后需要尽快增加path引用和拷贝）
-void task_get_current_fs(struct path **root, struct path **pwd);
+// 获取当前任务的文件系统上下文
+void task_get_current_fs(Path *root, Path *pwd);
 
 // 获取当前任务的gid和uid
 void task_get_current_ugid(uid_t *uid, gid_t *gid);
@@ -141,3 +145,7 @@ bool task_init(void);
 
 // 启动任务调度
 void task_run(void);
+
+#ifdef __cplusplus
+}
+#endif

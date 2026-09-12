@@ -7,17 +7,18 @@
 #include <heap.h>
 #include <klibc.h>
 #include <vfs.h>
+#include <kobj/utils.h>
 
 #define MAX_FD 1024
 
 /*
  * 文件描述符表
  * 每个任务拥有一张独立或共享的表，
- * 用于将整数 fd 映射到内核文件对象
- * fd_table 中存储 struct file *，NULL 表示该槽位空闲
+ * 用于将整数 fd 映射到内核文件引用
+ * fd_table 中存储 FileRef 值对象，空 FileRef 表示该槽位空闲
  */
 struct files_descriptor {
-    __ktype(struct file *) dynarr_t *fd_table;
+    dynarr_t *fd_table;
     spinlock_t lock;
     atomic_int refcount;
 };
@@ -31,7 +32,7 @@ struct files_descriptor *task_files_alloc(void) {
     struct files_descriptor *fdt = kheap_alloc(sizeof(*fdt));
     if (!fdt) return NULL;
 
-    fdt->fd_table = dynarr_create(sizeof(struct file *), MAX_FD);
+    fdt->fd_table = dynarr_create(sizeof(FileRef), MAX_FD);
     if (!fdt->fd_table) {
         kheap_free(fdt);
         return NULL;
@@ -66,9 +67,10 @@ void task_files_put(struct files_descriptor *fdt) {
         // 关闭所有仍打开的文件
         uint64_t count = dynarr_count(fdt->fd_table);
         for (uint64_t i = 0; i < count; i++) {
-            struct file *file = (struct file *)dynarr_get(fdt->fd_table, i);
-            if (file) {
+            FileRef *file = (FileRef *)dynarr_get(fdt->fd_table, i);
+            if (file && KOBJ_VALID(file)) {
                 vfs_close(file);
+                *file = (FileRef){0};
             }
         }
         dynarr_destroy(fdt->fd_table);
@@ -90,10 +92,10 @@ int task_files_alloc_fd(struct files_descriptor *fdt, uint32_t *out_fd) {
     uint64_t count = dynarr_count(fdt->fd_table);
     uint64_t i;
 
-    // 遍历查找第一个 NULL 槽位
+    // 遍历查找第一个空闲槽位
     for (i = 0; i < count; i++) {
-        struct file *file = (struct file *)dynarr_get(fdt->fd_table, i);
-        if (file == NULL) {
+        FileRef *file = (FileRef *)dynarr_get(fdt->fd_table, i);
+        if (!file || !KOBJ_VALID(file)) {
             *out_fd = (uint32_t)i;
             spin_unlock(&fdt->lock);
             return 0;
@@ -106,8 +108,9 @@ int task_files_alloc_fd(struct files_descriptor *fdt, uint32_t *out_fd) {
         return -EMFILE;
     }
 
-    // 在末尾追加一个 NULL
-    if (!dynarr_append(fdt->fd_table, NULL)) {
+    // 在末尾追加一个空槽位
+    FileRef empty = {0};
+    if (!dynarr_append(fdt->fd_table, &empty)) {
         spin_unlock(&fdt->lock);
         return -EMFILE;
     }
@@ -118,63 +121,64 @@ int task_files_alloc_fd(struct files_descriptor *fdt, uint32_t *out_fd) {
 }
 
 /*
- * 将文件对象安装到指定的文件描述符编号
+ * 将文件引用安装到指定的文件描述符编号
  *
  * @param fdt 文件描述符表
  * @param fd 文件描述符编号
- * @param file 文件对象指针
+ * @param file 文件引用
  */
-int task_files_install(struct files_descriptor *fdt, int fd, struct file *file) {
+int task_files_install(struct files_descriptor *fdt, int fd, const FileRef *file) {
     if (!fdt || fd < 0 || fd >= MAX_FD || !file) return -EINVAL;
 
     spin_lock(&fdt->lock);
 
-    // 检查目标 fd 是否已被占用
-    struct file *existing = (struct file *)dynarr_get(fdt->fd_table, (uint64_t)fd);
-    if (existing != NULL) {
+    if ((uint64_t)fd >= dynarr_count(fdt->fd_table)) {
+        spin_unlock(&fdt->lock);
+        return -EBADF;
+    }
+
+    FileRef *slot = (FileRef *)dynarr_get(fdt->fd_table, (uint64_t)fd);
+    if (!slot || KOBJ_VALID(slot)) {
         spin_unlock(&fdt->lock);
         return -EBUSY;
     }
 
-    // 增加文件对象引用计数
-    vfs_file_get(file);
-
-    // 安装文件指针
-    if (!dynarr_set(fdt->fd_table, (uint64_t)fd, file)) {
-        vfs_close(file);
-        spin_unlock(&fdt->lock);
-        return -ENOMEM;
-    }
+    // 获取新的文件引用并存入槽位
+    vfs_file_copy(slot, file);
 
     spin_unlock(&fdt->lock);
     return 0;
 }
 
 /*
- * 通过文件描述符编号获取文件对象
+ * 通过文件描述符编号获取文件引用
  *
  * @param fdt 文件描述符表
  * @param fd 文件描述符编号
- *
- * @return 文件对象指针（已添加引用）
+ * @param out 输出文件引用
  */
-struct file *task_files_open(struct files_descriptor *fdt, int fd) {
-    if (!fdt || fd < 0 || fd >= MAX_FD) return NULL;
+int task_files_open(struct files_descriptor *fdt, int fd, FileRef *out) {
+    if (!fdt || fd < 0 || fd >= MAX_FD || !out) return -EINVAL;
 
     spin_lock(&fdt->lock);
 
     uint64_t count = dynarr_count(fdt->fd_table);
     if ((uint64_t)fd >= count) {
         spin_unlock(&fdt->lock);
-        return NULL;
+        return -EBADF;
     }
 
-    struct file *file = (struct file *)dynarr_get(fdt->fd_table, (uint64_t)fd);
-    if (file) 
-        vfs_file_get(file);   
-    
+    FileRef *file = (FileRef *)dynarr_get(fdt->fd_table, (uint64_t)fd);
+    if (!file || !KOBJ_VALID(file)) {
+        spin_unlock(&fdt->lock);
+        return -EBADF;
+    }
+
+    // 获取新的文件引用
+    vfs_file_copy(out, file);
+
     spin_unlock(&fdt->lock);
-    return file;
+    return 0;
 }
 
 /*
@@ -194,19 +198,17 @@ int task_files_close(struct files_descriptor *fdt, int fd) {
         return -EBADF;
     }
 
-    struct file *file = (struct file *)dynarr_get(fdt->fd_table, (uint64_t)fd);
-    if (!file) {
+    FileRef *file = (FileRef *)dynarr_get(fdt->fd_table, (uint64_t)fd);
+    if (!file || !KOBJ_VALID(file)) {
         spin_unlock(&fdt->lock);
         return -EBADF;
     }
 
-    // 清空槽位
-    dynarr_set(fdt->fd_table, (uint64_t)fd, NULL);
+    // 释放文件对象并清空槽位
+    vfs_close(file);
+    *file = (FileRef){0};
 
     spin_unlock(&fdt->lock);
-
-    // 释放文件对象（不在锁内，因为 vfs_close 可能睡眠）
-    vfs_close(file);
 
     return 0;
 }
@@ -249,27 +251,27 @@ int task_files_copy_list(
             break;
         }
 
-        struct file *file = (struct file *)dynarr_get(src->fd_table, (uint64_t)fd);
-        if (!file) {
+        FileRef *src_slot = (FileRef *)dynarr_get(src->fd_table, (uint64_t)fd);
+        if (!src_slot || !KOBJ_VALID(src_slot)) {
             err = -EBADF;
             break;
         }
 
-        // 检查目标表该 fd 是否为空（同时起到去重和冲突检测的作用）
-        if (dynarr_get(dst->fd_table, (uint64_t)fd) != NULL) {
+        // 检查目标表该 fd 是否为空
+        uint64_t dst_count = dynarr_count(dst->fd_table);
+        if ((uint64_t)fd >= dst_count) {
+            err = -EBADF;
+            break;
+        }
+
+        FileRef *dst_slot = (FileRef *)dynarr_get(dst->fd_table, (uint64_t)fd);
+        if (!dst_slot || KOBJ_VALID(dst_slot)) {
             err = -EBUSY;
             break;
         }
 
-        // 增加文件对象引用计数
-        vfs_file_get(file);
-
-        // 安装文件指针
-        if (!dynarr_set(dst->fd_table, (uint64_t)fd, file)) {
-            vfs_close(file);
-            err = -ENOMEM;
-            break;
-        }
+        // 获取新的文件引用并存入目标槽位
+        vfs_file_copy(dst_slot, src_slot);
 
         copied_count++;
     }
@@ -283,21 +285,12 @@ int task_files_copy_list(
             int fd = fd_list[j - 1];
 
             spin_lock(&dst->lock);
-            if ((uint64_t)fd < dynarr_count(dst->fd_table)) {
-                dynarr_set(dst->fd_table, (uint64_t)fd, NULL);
+            FileRef *slot = (FileRef *)dynarr_get(dst->fd_table, (uint64_t)fd);
+            if (slot && KOBJ_VALID(slot)) {
+                vfs_close(slot);
+                *slot = (FileRef){0};
             }
             spin_unlock(&dst->lock);
-
-            spin_lock(&src->lock);
-            struct file *file = NULL;
-            if ((uint64_t)fd < dynarr_count(src->fd_table)) {
-                file = (struct file *)dynarr_get(src->fd_table, (uint64_t)fd);
-            }
-            spin_unlock(&src->lock);
-
-            if (file) {
-                vfs_close(file);
-            }
         }
         return err;
     }

@@ -62,8 +62,8 @@ typedef struct task_struct {
     struct thread_struct *thread;   // 任务切换时保存的信息
 
     struct {
-        struct path *root;    // 根目录路径
-        struct path *pwd;     // 当前工作目录路径
+        Path root;    // 根目录路径
+        Path pwd;     // 当前工作目录路径
     } fs;
 
     struct {

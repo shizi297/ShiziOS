@@ -139,5 +139,5 @@ kuptr vmm_map_file(
     uint8_t flags,
     const char *path,
     uint64_t offset,
-    const struct path *pwd
+    const Path *pwd
 );

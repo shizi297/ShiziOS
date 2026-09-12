@@ -51,7 +51,7 @@ static int elf_arch_to_shizios(uint16_t e_machine) {
  *
  * @return 包含有效标识
  */
-static bool elf_check_note(struct file *file, struct elf_phdr *phdr) {
+static bool elf_check_note(FileRef *file, struct elf_phdr *phdr) {
     char *buf = NULL;
     off_t offset = phdr->p_offset;
     bool found = false;
@@ -90,7 +90,7 @@ static bool elf_check_note(struct file *file, struct elf_phdr *phdr) {
     return found;
 }
 
-static struct exec_loader_info *elf_load(struct file *file) {
+static struct exec_loader_info *elf_load(FileRef *file) {
     struct elf_ehdr ehdr;
     struct elf_phdr *phdrs = NULL;
     struct exec_loader_info *info = NULL;

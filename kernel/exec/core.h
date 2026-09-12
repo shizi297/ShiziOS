@@ -79,7 +79,7 @@ struct binfmt {
      *
      * @return 程序的所有信息
      */
-    struct exec_loader_info *(*load)(struct file *file);
+    struct exec_loader_info *(*load)(FileRef *file);
 
     /*
      * 释放 load 分配的资源

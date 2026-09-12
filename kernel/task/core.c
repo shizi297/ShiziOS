@@ -218,8 +218,8 @@ static void task_release(struct task_struct *task) {
     if (task->thread) thread_struct_destroy(task->thread);
     if (task->as) vheap_destroy_as(task->as);
     if (task->signal) signal_destroy(task->signal);
-    if (task->fs.root) vfs_path_put(task->fs.root);
-    if (task->fs.pwd) vfs_path_put(task->fs.pwd);
+    vfs_path_release(&task->fs.root);
+    vfs_path_release(&task->fs.pwd);
 }
 
 // 用于 woeker 线程自适应唤醒的函数，计算 pending 工作项数量对应的期望活跃 worker 数量
@@ -568,6 +568,11 @@ static inline bool task_migration_init(void) {
     return true;
 }
 
+// 用于需要内核线程才能测试的测试组件
+static void kthread_test(void *arg) {
+    initcall(kthreadtest, 0);
+}
+
 // 更新当前任务的时间
 void task_add_current_tick(uint64_t tick) {
     task_struct *current = smp_get_task_current();
@@ -575,14 +580,6 @@ void task_add_current_tick(uint64_t tick) {
     sched_class_ptr->update_tick(current, tick);
 }
 
-/*
- * 创建新任务
- *
- * @param attrs 任务属性
- * @param size 结构体大小
- *
- * @return 任务控制块指针
- */
 __ktype(struct task_struct *)
 kptr task_create_new(struct task_attrs *attrs, size_t size) {
     struct task_struct *parent = smp_get_task_current();
@@ -668,14 +665,13 @@ kptr task_create_new(struct task_attrs *attrs, size_t size) {
     task->user_id.gid = parent->user_id.gid;
 
     // 从父任务继承文件系统上下文
-    if (parent->fs.root) {
-        task->fs.root = parent->fs.root;
-        vfs_path_get(task->fs.root);
-    }
-    if (parent->fs.pwd) {
-        task->fs.pwd = parent->fs.pwd;
-        vfs_path_get(task->fs.pwd);
-    }
+    err = vfs_path_copy(&task->fs.root, &parent->fs.root);
+    if (err)
+        goto err_path;
+
+    err = vfs_path_copy(&task->fs.pwd, &parent->fs.pwd);
+    if (err)
+        goto err_path;
 
     // 处理地址空间
     if (flags & TASK_IS_THREAD) {
@@ -689,7 +685,7 @@ kptr task_create_new(struct task_attrs *attrs, size_t size) {
         as = vheap_create_as();
         if (!as) {
             err = -ENOMEM;
-            goto err_pid;
+            goto err_path;
         }
         task->as = as;
         pgd_phys = vheap_get_as_pgd(as);
@@ -714,7 +710,7 @@ kptr task_create_new(struct task_attrs *attrs, size_t size) {
         kuptr entry_res = exec_load(
             as,
             attrs->process.exec_path,
-            parent->fs.pwd,
+            &task->fs.pwd,
             attrs->process.argv,
             attrs->process.envp,
             USER_STACK_TOP,
@@ -826,6 +822,9 @@ err_files:
     task_files_put(files);
 err_as:
     vheap_destroy_as(as);
+err_path:
+    vfs_path_release(&task->fs.root);
+    vfs_path_release(&task->fs.pwd);
 err_pid:
     id_free(pid);
     if (tgid != pid) id_free(tgid);
@@ -839,15 +838,6 @@ err_return:
     return (kptr)K_ERR(err);
 }
 
-/**
- * 创建内核线程
- * 
- * @param func 线程入口函数
- * @param arg  传递给线程的参数
- * 
- * @return 成功：任务结构体指针
- * @return 失败：NULL
- */
 task_struct *task_create_kernel_thread(void (*func)(void *), void *arg) {
     task_struct *task = NULL;
     void *stack = NULL;
@@ -856,22 +846,23 @@ task_struct *task_create_kernel_thread(void (*func)(void *), void *arg) {
 
     // 分配任务结构体
     task = (task_struct *)kheap_alloc(sizeof(task_struct));
-    if (!task) goto fail;
+    if (!task) goto err_return;
+    memset(task, 0, sizeof(*task));
     spinlock_init(&task->list_lock);
 
     // 分配内核栈
     stack = kheap_alloc(KERNEL_START_SIZE);
-    if (!stack) goto fail;
+    if (!stack) goto err_task;
     task->stack = stack;
 
     // 分配线程上下文
     thread = thread_struct_create();
-    if (!thread) goto fail;
+    if (!thread) goto err_stack;
     task->thread = thread;
 
     // 分配pid
     pid = id_alloc();
-    if (pid == -1) goto fail;
+    if (pid == -1) goto err_thread;
     task->pid = pid;
 
     // 设置 tgid
@@ -881,10 +872,17 @@ task_struct *task_create_kernel_thread(void (*func)(void *), void *arg) {
     task->user_id.uid = 0;
     task->user_id.gid = 0;
 
-    // 设置文件系统上下文
-    struct path *root_path = vfs_get_root_path();
-    task->fs.pwd = root_path;
-    task->fs.root = root_path;
+    // 设置文件系统上下文（使用独立的路径副本）
+    {
+        Path tmp;
+        if (vfs_get_root_path(&tmp) != 0)
+            goto err_pid;
+
+        vfs_path_copy(&task->fs.root, &tmp);
+        vfs_path_copy(&task->fs.pwd, &tmp);
+
+        vfs_path_release(&tmp);
+    }
 
     // 设置地址空间（内核线程共享内核地址空间）
     task->as = vheap_get_kernel_as();
@@ -934,26 +932,20 @@ task_struct *task_create_kernel_thread(void (*func)(void *), void *arg) {
 
     return task;
 
-fail:
-    // 错误处理
-    if (thread) thread_struct_destroy(thread);
-    if (stack) kheap_free(stack);
-    if (task) {
-        if (pid != -1) id_free(pid);
-        kheap_free(task);
-    }
+err_pid:
+    vfs_path_release(&task->fs.root);
+    vfs_path_release(&task->fs.pwd);
+    id_free(pid);
+err_thread:
+    thread_struct_destroy(thread);
+err_stack:
+    kheap_free(stack);
+err_task:
+    kheap_free(task);
+err_return:
     return NULL;
 }
 
-/*
- * 等待子进程状态变化
- *
- * @param pid 要等待的进程 ID
- * @param status  输出退出状态码
- * @param options 等待选项
- *
- * @return 子进程 PID
- */
 __ktype(pid_t)
 ku64 task_wait(pid_t pid, exit_status_t *status, wait_options_t options) {
     struct task_struct *current = smp_get_task_current();
@@ -1034,17 +1026,10 @@ ku64 task_wait(pid_t pid, exit_status_t *status, wait_options_t options) {
     }
 }
 
-// 用于需要内核线程才能测试的测试组件
-static void kthread_test(void *arg) {
-    initcall(kthreadtest, 0);
-}
-
-// 设置下一次中断
 void task_set_next_timer(void) {
     sched_class_ptr->set_next_timer(smp_get_task_current());
 }
 
-// 让当前任务睡眠
 task_struct *task_sleep(bool interruptible) {
     task_struct *current = smp_get_task_current();
     if (!current) return NULL;
@@ -1057,7 +1042,6 @@ task_struct *task_sleep(bool interruptible) {
     return current;
 }
 
-// 唤醒睡眠的任务
 void task_wakeup(task_struct *task) {
     if (!task) return;
 
@@ -1068,7 +1052,6 @@ void task_wakeup(task_struct *task) {
     sched_class_ptr->enqueue(task);
 }
 
-// 重新调度任务
 void task_sched(void) {
     uint64_t flags = get_cpu_flags();
     irq_off();
@@ -1111,12 +1094,6 @@ out:
     write_cpu_flags(flags);
 }
 
-/*
- * 向指定任务发送信号
- *
- * @param task 目标任务
- * @param sig 要发送的信号
- */
 void task_send_signal(struct task_struct *task, int sig) {
     if (!task || !task->signal) return;
     signal_send(task, task->signal, sig, true, false);
@@ -1125,7 +1102,6 @@ void task_send_signal(struct task_struct *task, int sig) {
     }
 }
 
-// 任务退出
 __attribute__((noreturn))
 void task_exit(int code, bool signaled) {
     task_struct *task_current = smp_get_task_current();
@@ -1217,7 +1193,6 @@ void task_exit(int code, bool signaled) {
     TASK_PANIC("task exit failed\n");
 }
 
-// 提交一个工作任务
 void task_submit_work(void (*func)(void *), void *data) {
     struct work_item *item = kheap_alloc(sizeof(*item));
     if (!item) TASK_PANIC("out of memory");
@@ -1251,25 +1226,31 @@ void task_submit_work(void (*func)(void *), void *data) {
     }
 }
 
-// 获取当前任务的文件系统上下文（使用后需要尽快增加path引用和拷贝）
-void task_get_current_fs(struct path **root, struct path **pwd) {
-    // 如果任务子系统还没有初始化，返回空指针
+void task_get_current_fs(Path *root, Path *pwd) {
+    // 如果任务子系统还没有初始化，返回根路径
     if (!task_init_flag) {
-        if (root) *root = NULL;
-        if (pwd) *pwd = NULL;
+        Path tmp;
+        if (vfs_get_root_path(&tmp) != 0)
+            return;
+
+        if (root)
+            vfs_path_copy(root, &tmp);
+        if (pwd)
+            vfs_path_copy(pwd, &tmp);
+
+        vfs_path_release(&tmp);
         return;
     }
 
     task_struct *current = smp_get_task_current();
 
-    if (root) 
-        *root = current->fs.root;
+    if (root)
+        vfs_path_copy(root, &current->fs.root);
 
-    if (pwd) 
-        *pwd = current->fs.pwd;
+    if (pwd)
+        vfs_path_copy(pwd, &current->fs.pwd);
 }
 
-// 获取当前任务的gid和uid
 void task_get_current_ugid(uid_t *uid, gid_t *gid) {
     // 如果任务管理还没有初始化，返回 root 权限
     if (!task_init_flag) {
@@ -1284,22 +1265,19 @@ void task_get_current_ugid(uid_t *uid, gid_t *gid) {
     if (gid) *gid = current->user_id.gid;
 }
 
-// 获取当前任务的线程id
 pid_t task_get_current_thread_id(void) {
     task_struct *curr = smp_get_task_current();
     return curr->pid;
 }
 
-// 获取任务的线程ID
 pid_t task_get_pid(struct task_struct *task) {
     return task ? task->pid : -1;
 }
-// 获取任务的进程ID
+
 pid_t task_get_tgid(struct task_struct *task) {
     return task ? task->tgid : -1;
 }
 
-// 任务管理数据初始化
 bool task_data_init(void) {
     lock_queue_init(&stopped_queue);
     lock_queue_init(&zombie_queue);
@@ -1327,7 +1305,6 @@ bool task_data_init(void) {
     return true;
 }
 
-// 任务管理初始化
 bool task_init(void) {
     task_struct *idle = task_create_idle();
 
@@ -1355,7 +1332,6 @@ bool task_init(void) {
     return true;
 }
 
-// 启动任务调度
 void task_run(void) {
     TASK_PRINT("Start task scheduling\n");
 

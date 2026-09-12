@@ -90,15 +90,6 @@ static vm_area_t *vma_find_end(as_t *as) {
     return last_node ? container_of(last_node, vm_area_t, rb_node) : NULL;
 }
 
-/*
- * 添加 vma 到地址空间
- *
- * @param as 进程地址空间
- * @param start 起始虚拟地址（页对齐）
- * @param end 结束虚拟地址（页对齐）
- * @param prot 权限标志
- * @param flags 映射标志
- */
 int vma_add(
     as_t *as,
     uintptr_t start,
@@ -154,8 +145,7 @@ int vma_add(
     new_vma->flags = flags;
     new_vma->linear_addr = 0;
     new_vma->offset_or_anon = -1;
-    new_vma->anon_vma = NULL;
-    new_vma->file = NULL;
+    new_vma->file = (FileRef){0};
     // kheap_alloc 已清零，其他字段已为0或NULL
     INIT_LIST_HEAD(&new_vma->list_node);
 
@@ -173,13 +163,6 @@ int vma_add(
     return 0;
 }
 
-/*
- * 读取 VMA 中一个页面的内容到目标内存地址
- *
- * @param vma VMA 指针
- * @param vaddr 要读取的虚拟地址（必须位于 vma 范围内）
- * @param dest 目标内存地址（用于存放读取的数据）
- */
 int vma_read_page(vm_area_t *vma, uintptr_t vaddr, void *dest) {
     if (!vma || !dest) return -EINVAL;
     if (vaddr < vma->start || vaddr >= vma->end) return -EFAULT;
@@ -199,7 +182,7 @@ int vma_read_page(vm_area_t *vma, uintptr_t vaddr, void *dest) {
         // 文件映射
         uint64_t file_offset = (uint64_t)vma->offset_or_anon + offset;
         off_t pos = (off_t)file_offset;
-        ssize_t ret = vfs_read(vma->file, (char *)dest, PAGE_SIZE, &pos);
+        ssize_t ret = vfs_read(&vma->file, (char *)dest, PAGE_SIZE, &pos);
         if (ret != PAGE_SIZE) {
             if (ret > 0) {
                 memset((char *)dest + ret, 0, PAGE_SIZE - ret);
@@ -211,14 +194,6 @@ int vma_read_page(vm_area_t *vma, uintptr_t vaddr, void *dest) {
     }
 }
 
-/*
- * 查找包含 addr 的 vma
- *
- * @param as 进程地址空间
- * @param addr 虚拟地址
- *
- * @return vma 指针
- */
 vm_area_t *vma_find(as_t *as, uintptr_t addr) {
     if (as == NULL) {
         return NULL;
@@ -231,12 +206,6 @@ vm_area_t *vma_find(as_t *as, uintptr_t addr) {
     return NULL;
 }
 
-/*
- * 从地址空间中移除 vma
- *
- * @param as 进程地址空间
- * @param vma 要移除的 vma 指针
- */
 int vma_remove(as_t *as, vm_area_t *vma) {
     if (as == NULL || vma == NULL) {
         return -EINVAL;
@@ -256,10 +225,8 @@ int vma_remove(as_t *as, vm_area_t *vma) {
         }
     } else {
         // 文件映射：关闭文件并释放路径
-        if (vma->file) {
-            vfs_close(vma->file);
-            vma->file = NULL;
-        }
+        vfs_close(&vma->file);
+        vma->file = (FileRef){0};
         if (vma->file_path) {
             kheap_free(vma->file_path);
             vma->file_path = NULL;
@@ -284,13 +251,6 @@ static void as_cleanup(as_t *as) {
     mmu_remove_pgd(as_get_pgd(as));
 }
 
-/*
- * 创建进程地址空间描述符
- *
- * @param pgd 页全局目录物理地址
- *
- * @return 进程地址空间的虚拟地址
- */
 as_t *as_create(uintptr_t pgd) {
     as_t *vaddr = (as_t *)kheap_alloc(sizeof(as_t));
     if (vaddr == NULL) {
@@ -306,17 +266,14 @@ as_t *as_create(uintptr_t pgd) {
     return vaddr;
 }
 
-// 获取地址空间锁
 void as_lock(as_t *as) {
     spin_lock(&as->lock);
 }
 
-// 释放地址空间锁
 void as_unlock(as_t *as) {
     spin_unlock(&as->lock);
 }
 
-// 增加引用计数
 void as_add_ref(as_t *as) {
     atomic_fetch_add(&as->refcount, 1);
 }
@@ -326,23 +283,14 @@ static int as_sub_ref(as_t *as) {
     return atomic_fetch_sub(&as->refcount, 1) - 1;
 }
 
-// 获取当前引用计数
 int as_get_ref(as_t *as) {
     return atomic_load(&as->refcount);
 }
 
-// 获取页全局目录物理地址
 uintptr_t as_get_pgd(as_t *as) {
     return as->pgd;
 }
 
-/*
- * 销毁进程地址空间（减少引用计数，归零时释放）
- *
- * @param as 进程地址空间的虚拟地址
- *
- * 调用前需持有 as 锁
- */
 void as_destroy(as_t *as) {
     if (as == NULL) {
         return;
@@ -355,14 +303,6 @@ void as_destroy(as_t *as) {
     }
 }
 
-/*
- * 为地址空间分配一个新的虚拟地址
- *
- * @param as 进程地址空间
- * @param size 需要的大小（字节）
- *
- * @return 分配的虚拟地址
- */
 uintptr_t as_alloc_addr(as_t *as, uint64_t size) {
     if (as == NULL || size == 0) {
         return 0;
@@ -394,12 +334,6 @@ uintptr_t as_alloc_addr(as_t *as, uint64_t size) {
     return start_addr;
 }
 
-/*
- * 解除映射
- *
- * @param as 进程地址空间
- * @param addr 虚拟地址
- */
 int as_unmap(as_t *as, uintptr_t addr) {
     if (as == NULL) {
         return -EINVAL;

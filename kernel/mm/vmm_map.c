@@ -22,7 +22,6 @@ static uintptr_t mmio_addr = MMIO_MAP;
 static spinlock_t mmio_map_lock = SPIN_LOCK_INIT;
 static as_t *kernel_as = NULL;
 
-// 初始化
 void vmm_init(void) {
     mmu_init();
     uintptr_t kernel_pgd_phys = mmu_get_kernel_pgd();
@@ -30,23 +29,14 @@ void vmm_init(void) {
     if (!kernel_as) VMM_PANIC("Failed to create kernel address space\n");
 }
 
-// 获取内核地址空间
 as_t *vmm_get_kernel_as(void) {
     return kernel_as;
 }
 
-// 获取内核的页全局目录
 uintptr_t vmm_get_kernel_pgd(void) {
     return mmu_get_kernel_pgd();
 }
 
-/*
- * 处理缺页异常
- *
- * @param as 进程地址空间
- * @param fault_addr 触发缺页的虚拟地址
- * @param access_flags 访问类型
- */
 int vmm_handle_fault(as_t *as, uintptr_t fault_addr, uint32_t access_flags) {
     if (!as) return -EINVAL;
 
@@ -121,11 +111,6 @@ int vmm_handle_fault(as_t *as, uintptr_t fault_addr, uint32_t access_flags) {
     return 0;
 }
 
-/*
- * 创建一个新的进程地址空间（自动分配页全局目录）
- *
- * @return 进程地址空间的虚拟地址
- */
 as_t *vmm_create_as(void) {
     uintptr_t pgd_phys = 0;
     int ret = mmu_add_pgd(&pgd_phys);
@@ -144,12 +129,6 @@ as_t *vmm_create_as(void) {
     return as;
 }
 
-/*
- * 解除映射
- *
- * @param as 进程地址空间
- * @param addr 虚拟地址
- */
 int vmm_unmap(as_t *as, uintptr_t addr) {
     if (as == NULL) {
         return -EINVAL;
@@ -160,11 +139,6 @@ int vmm_unmap(as_t *as, uintptr_t addr) {
     return ret;
 }
 
-/*
- * 切换到指定的进程地址空间
- *
- * @param as 进程地址空间的虚拟地址
- */
 void vmm_switch_as(as_t *as) {
     if (as == NULL) {
         return;
@@ -172,14 +146,6 @@ void vmm_switch_as(as_t *as) {
     mmu_set_pgd(as_get_pgd(as));
 }
 
-/**
- * 映射mmio地址
- *
- * @param phy_addr 物理地址
- * @param page_count 大小
- *
- * @return 映射的虚拟内存
- */
 uintptr_t vmm_map_mmio(uint64_t phy_addr, uint64_t page_count) {
     spin_lock(&mmio_map_lock);
 
@@ -213,16 +179,10 @@ uintptr_t vmm_map_mmio(uint64_t phy_addr, uint64_t page_count) {
         return 0;
 }
 
-// 增加as的引用计数
 void vmm_as_add_ref(as_t *as) {
     as_add_ref(as);
 }
 
-/*
- * 销毁进程地址空间
- *
- * @param as 进程地址空间的虚拟地址
- */
 void vmm_destroy_as(as_t *as) {
     if (as == NULL) {
         return;
@@ -232,14 +192,6 @@ void vmm_destroy_as(as_t *as) {
     as_unlock(as);
 }
 
-/*
- * 复制地址空间
- * 自动分配新的页表页与物理内存
- *
- * @param as 进程地址空间的虚拟地址
- *
- * @return 进程地址空间的虚拟地址
- */
 as_t *vmm_copy_as(as_t *as) {
     if (!as) return NULL;
 
@@ -273,18 +225,13 @@ as_t *vmm_copy_as(as_t *as) {
             if (vma->anon_vma) {
                 vma->anon_vma->refcount++;
             }
-            new_vma->file = NULL;
             new_vma->file_path = NULL;
         } else {
-            // 文件映射：重新打开文件，获得独立的 file 对象
+            // 文件映射：复制 FileRef，共享底层文件对象
             if (vma->file_path) {
-                kptr res = vfs_open(vma->file_path, O_RDONLY, 0, NULL);
-                K_ERR_LABEL(res, fail);
-                struct file *new_file = (struct file *)res.ptr;
                 new_vma->offset_or_anon = vma->offset_or_anon;
-                new_vma->file = new_file;
+                vfs_file_copy(&new_vma->file, &vma->file);
                 new_vma->file_path = strdup(vma->file_path);
-                new_vma->anon_vma = NULL;
             } else {
                 goto fail;
             }
@@ -306,19 +253,6 @@ fail:
     return NULL;
 }
 
-/*
- * 映射匿名内存区域
- *
- * @param as 进程地址空间
- * @param addr 要映射的虚拟地址，如果为0则自动分配
- * @param page 映射页数
- * @param prot 映射权限
- * @param flags 映射标志（当前必须传 0）
- * @param anon_vma 匿名内存结构体指针（目前未使用，可传NULL）
- * @param alloc 是否预分配
- *
- * @return 映射的虚拟地址
- */
 kuptr vmm_map_anon(
     as_t *as,
     uintptr_t addr,
@@ -396,20 +330,6 @@ kuptr vmm_map_anon(
     return (kuptr)K_OK(addr);
 }
 
-/*
- * 映射文件到进程地址空间
- *
- * @param as 进程地址空间
- * @param addr 建议的虚拟地址（0 表示自动分配）
- * @param size 映射大小（字节）
- * @param prot 内存权限
- * @param flags 映射标志（当前必须传 0）
- * @param path 文件路径
- * @param offset 文件内偏移（必须页对齐）
- * @param pwd 当前工作目录
- *
- * @return 映射的虚拟地址
- */
 kuptr vmm_map_file(
     as_t *as,
     uintptr_t addr,
@@ -418,7 +338,7 @@ kuptr vmm_map_file(
     uint8_t flags,
     const char *path,
     uint64_t offset,
-    const struct path *pwd
+    const Path *pwd
 ) {
     if (as == NULL || path == NULL || size == 0) {
         return (kuptr)K_ERR(-EINVAL);
@@ -436,9 +356,11 @@ kuptr vmm_map_file(
     }
 
     // 打开文件，生命周期由 VMM 管理
-    kptr file_res = vfs_open(path, O_RDONLY, 0, pwd);
-    K_ERR_RETURN_SELF_TYPE(file_res, kuptr);
-    struct file *fp = (struct file *)file_res.ptr;
+    open_how_t how = { .flags = O_RDONLY };
+    FileRef fp;
+    int file_err = vfs_open(&fp, path, &how, pwd);
+    if (file_err)
+        return (kuptr)K_ERR(file_err);
 
     uint64_t aligned_size = (size + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 
@@ -449,7 +371,8 @@ kuptr vmm_map_file(
         addr = as_alloc_addr(as, aligned_size);
         if (addr == 0) {
             as_unlock(as);
-            vfs_close(fp);
+            vfs_close(&fp);
+            fp = (FileRef){0};
             return (kuptr)K_ERR(-ENOMEM);
         }
     }
@@ -458,19 +381,25 @@ kuptr vmm_map_file(
     int ret = vma_add(as, addr, addr + aligned_size, prot, flags);
     if (ret < 0) {
         as_unlock(as);
-        vfs_close(fp);
+        vfs_close(&fp);
+        fp = (FileRef){0};
         return (kuptr)K_ERR(ret);
     }
 
     vm_area_t *vma = vma_find(as, addr);
     if (vma == NULL) {
         as_unlock(as);
-        vfs_close(fp);
+        vfs_close(&fp);
+        fp = (FileRef){0};
         return (kuptr)K_ERR(-EIO);
     }
 
-    // 设置为文件映射
-    vma_set_file(vma, fp, offset, path);
+    // 设置为文件映射（内部会通过 vfs_file_copy 增加引用）
+    vma_set_file(vma, &fp, offset, path);
+
+    // 释放临时引用
+    vfs_close(&fp);
+    fp = (FileRef){0};
 
     as_unlock(as);
     return (kuptr)K_OK(addr);

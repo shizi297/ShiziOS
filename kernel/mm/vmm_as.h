@@ -14,7 +14,7 @@
 #include <klibc.h>
 #include <vfs.h>
 
-// vma结构体
+// 描述一段地址内容
 typedef struct vm_area {
     uintptr_t start;      // 虚拟起始地址
     uintptr_t end;        // 虚拟结束地址
@@ -24,7 +24,7 @@ typedef struct vm_area {
 
     int64_t offset_or_anon; // >=0 表示文件偏移，<0 表示匿名映射
     union {
-        struct file *file;
+        FileRef file;
         struct anon_vma *anon_vma;
     };
     
@@ -72,7 +72,6 @@ static inline void vma_set_map(vm_area_t *vma, uintptr_t linear, const page_tabl
 static inline void vma_set_anon(vm_area_t *vma, anon_vma_t *anon_vma) {
     vma->offset_or_anon = -1;
     vma->anon_vma = anon_vma;
-    vma->file = NULL;
     vma->file_path = NULL;
 }
 
@@ -80,15 +79,14 @@ static inline void vma_set_anon(vm_area_t *vma, anon_vma_t *anon_vma) {
  * 设置 VMA 为文件映射
  *
  * @param vma VMA 指针
- * @param file 已打开的文件结构体指针
+ * @param file 已打开的文件引用指针
  * @param offset 文件内偏移
  * @param path 文件路径
  */
-static inline void vma_set_file(vm_area_t *vma, struct file *file, uint64_t offset, const char *path) {
+static inline void vma_set_file(vm_area_t *vma, FileRef *file, uint64_t offset, const char *path) {
     vma->offset_or_anon = (int64_t)offset;
-    vma->file = file;
+    vfs_file_copy(&vma->file, file);
     vma->file_path = strdup(path);
-    vma->anon_vma = NULL;
 }
 
 // 获取地址空间锁

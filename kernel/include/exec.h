@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <shizi/types.h>
 #include <vfs.h>
 #include <heap.h>
@@ -28,9 +32,13 @@ void exec_init(void);
 kuptr exec_load(
     as_t *as,
     const char *path,
-    const struct path *pwd,
+    const Path *pwd,
     const char **argv,
     const char **envp,
     uintptr_t stack_top,
     uintptr_t *out_stack_top
 );
+
+#ifdef __cplusplus
+}
+#endif

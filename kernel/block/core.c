@@ -46,7 +46,7 @@ typedef struct {
 
 static struct list_head block_devt_to_info;
 
-static int block_open(struct inode *inode, struct file *file) {
+static int block_open(InodeRef *inode, FileRef *file) {
     dev_t rdev = vfs_inode_get_rdev(inode);
     block_dev_info *info;
     struct list_head *pos;
@@ -62,14 +62,14 @@ static int block_open(struct inode *inode, struct file *file) {
     return -ENODEV;
 }
 
-static int block_release(struct inode *inode, struct file *file) {
+static int block_release(InodeRef *inode, FileRef *file) {
     (void)inode;
     (void)file;
     return 0;
 }
 
 static ssize_t block_read(
-    struct file *file,
+    FileRef *file,
     char *buf,
     size_t count,
     off_t *pos
@@ -93,7 +93,7 @@ static ssize_t block_read(
 }
 
 static ssize_t block_write(
-    struct file *file,
+    FileRef *file,
     const char *buf,
     size_t count,
     off_t *pos
@@ -115,7 +115,12 @@ static ssize_t block_write(
     return ret == 0 ? count : ret;
 }
 
-static off_t block_llseek(struct file *file, off_t offset, seek_whence_t whence) {
+static off_t block_llseek(
+    FileRef *file,
+    off_t current,
+    off_t offset,
+    seek_whence_t whence
+) {
     block_dev_info *info = vfs_file_get_private(file);
     off_t size = info->sector_count * 512;
     off_t new_pos;
@@ -123,6 +128,9 @@ static off_t block_llseek(struct file *file, off_t offset, seek_whence_t whence)
     switch (whence) {
         case SEEK_SET:
             new_pos = offset;
+            break;
+        case SEEK_CUR:
+            new_pos = current + offset;
             break;
         case SEEK_END:
             new_pos = size + offset;
@@ -137,7 +145,7 @@ static off_t block_llseek(struct file *file, off_t offset, seek_whence_t whence)
     return new_pos;
 }
 
-static int block_fsync(struct file *file, bool meta) {
+static int block_fsync(FileRef *file, bool meta) {
     (void)meta;
 
     block_dev_info *info = vfs_file_get_private(file);
@@ -156,13 +164,6 @@ static struct file_operations block_file_operations = {
     .fsync   = block_fsync,
 };
 
-/*
- * 注册设备到块系统
- * 
- * @param name 创建的设备节点名称
- * 
- * @return 句柄
- */
 struct block_type *block_register_type(const char *name) {
     struct block_type *type;
 
@@ -190,14 +191,6 @@ err:
     return NULL;
 }
 
-/*
- * 添加设备到块系统
- *
- * @param type 块设备类型句柄
- * @param dev 设备指针
- * @param priv 块设备私有数据
- * @param sector_count 设备总扇区数
- */
 int block_add_device(
     struct block_type *type,
     struct device *dev,
@@ -207,7 +200,6 @@ int block_add_device(
     dev_t devt;
     int ret;
     block_dev_info *info;
-    struct path *root;
 
     // 分配次设备号
     ret = drivers_minor_alloc(type->major_handle, &devt);
@@ -236,12 +228,24 @@ int block_add_device(
 
     // 创建设备节点，路径格式为 /dev/nameX
     snprintk(info->path, sizeof(info->path), "/dev/%s%u", type->name, disk_index);
-    root = vfs_get_root_path();
-    ret = vfs_mknod(info->path, S_IFBLK | S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP, devt, root);
-    vfs_path_put(root);
 
-    if (ret < 0)
-        goto err_list;
+    {
+        Path root;
+        ret = vfs_get_root_path(&root);
+        if (ret < 0)
+            goto err_list;
+
+        ret = vfs_mknod(
+            info->path,
+            S_IFBLK | S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP,
+            devt,
+            &root
+        );
+        vfs_path_release(&root);
+
+        if (ret < 0)
+            goto err_list;
+    }
 
     // 自增计数器，供下一个磁盘使用
     type->counter++;
@@ -258,9 +262,9 @@ int block_add_device(
 
                 // 分配次设备号
                 dev_t part_devt;
-                int ret = drivers_minor_alloc(type->major_handle, &part_devt);
-                if (ret < 0)
-                    continue; // 跳过该分区，继续处理下一个
+                int part_ret = drivers_minor_alloc(type->major_handle, &part_devt);
+                if (part_ret < 0)
+                    continue;
 
                 // 分配并填充分区 block_dev_info
                 block_dev_info *part_info = kheap_alloc(sizeof(block_dev_info));
@@ -282,26 +286,37 @@ int block_add_device(
 
                 // 生成分区设备节点路径：/dev/nameXpN
                 snprintk(
-                    part_info->path, sizeof(part_info->path),
-                    "/dev/%s%up%u", type->name, disk_index, (unsigned int)(i + 1)
-                );
-
-                struct path *root = vfs_get_root_path();
-                ret = vfs_mknod(
                     part_info->path,
-                    S_IFBLK | S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP,
-                    part_devt, root
+                    sizeof(part_info->path),
+                    "/dev/%s%up%u",
+                    type->name,
+                    disk_index,
+                    (unsigned int)(i + 1)
                 );
 
-                vfs_path_put(root);
+                {
+                    Path proot;
+                    part_ret = vfs_get_root_path(&proot);
+                    if (part_ret < 0) {
+                        list_del(&part_info->node);
+                        kheap_free(part_info);
+                        drivers_minor_free(type->major_handle, part_devt);
+                        continue;
+                    }
 
-                if (ret < 0) {
-                    // 创建节点失败，回滚
-                    list_del(&part_info->node);
-                    kheap_free(part_info);
-                    drivers_minor_free(type->major_handle, part_devt);
-                    
-                    // 继续处理下一个分区
+                    part_ret = vfs_mknod(
+                        part_info->path,
+                        S_IFBLK | S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP,
+                        part_devt,
+                        &proot
+                    );
+                    vfs_path_release(&proot);
+
+                    if (part_ret < 0) {
+                        list_del(&part_info->node);
+                        kheap_free(part_info);
+                        drivers_minor_free(type->major_handle, part_devt);
+                    }
                 }
             }
         }
@@ -318,16 +333,15 @@ err_minor:
     return ret;
 }
 
-/*
- * 从块设备层移除设备
- *
- * @param dev 设备指针
- */
 int block_remove_device(struct device *dev) {
     block_dev_info *info;
     struct list_head *pos, *tmp;
-    struct path *root;
     int ret = -ENODEV;
+
+    Path root;
+    int err = vfs_get_root_path(&root);
+    if (err)
+        return err;
 
     list_for_each_safe(pos, tmp, &block_devt_to_info) {
         info = list_entry(pos, block_dev_info, node);
@@ -336,9 +350,7 @@ int block_remove_device(struct device *dev) {
             list_del(&info->node);
 
             // 删除设备节点
-            root = vfs_get_root_path();
-            vfs_unlink(info->path, root);
-            vfs_path_put(root);
+            vfs_unlink(info->path, &root);
 
             // 归还次设备号
             drivers_minor_free(info->type->major_handle, info->devt);
@@ -346,10 +358,10 @@ int block_remove_device(struct device *dev) {
             // 释放 info
             kheap_free(info);
             ret = 0;
-
-            // 继续删除其他匹配项
         }
     }
+
+    vfs_path_release(&root);
 
     return ret;
 }
@@ -361,14 +373,6 @@ bool block_init(void) {
     return true;
 }
 
-/*
- * 从设备读取扇区
- *
- * @param dev 设备号
- * @param sector 起始扇区号
- * @param buf 数据缓冲区
- * @param count 扇区数量
- */
 int block_read_sectors(dev_t dev, uint64_t sector, void *buf, size_t count) {
     block_dev_info *info;
     struct list_head *pos;
@@ -385,14 +389,6 @@ int block_read_sectors(dev_t dev, uint64_t sector, void *buf, size_t count) {
     return -ENODEV;
 }
 
-/*
- * 向设备写入扇区
- *
- * @param dev 设备号
- * @param sector 起始扇区号
- * @param buf 数据缓冲区
- * @param count 扇区数量
- */
 int block_write_sectors(dev_t dev, uint64_t sector, const void *buf, size_t count) {
     block_dev_info *info;
     struct list_head *pos;
@@ -409,11 +405,6 @@ int block_write_sectors(dev_t dev, uint64_t sector, const void *buf, size_t coun
     return -ENODEV;
 }
 
-/*
- * 刷新设备缓存
- *
- * @param dev 设备号
- */
 int block_flush(dev_t dev) {
     block_dev_info *info;
     struct list_head *pos;

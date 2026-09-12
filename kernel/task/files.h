@@ -44,23 +44,22 @@ void task_files_put(struct files_descriptor *fdt);
 int task_files_alloc_fd(struct files_descriptor *fdt, uint32_t *out_fd);
 
 /*
- * 将文件对象安装到指定的文件描述符编号
+ * 将文件引用安装到指定的文件描述符编号
  *
  * @param fdt 文件描述符表
  * @param fd 文件描述符编号
- * @param file 文件对象指针
+ * @param file 文件引用
  */
-int task_files_install(struct files_descriptor *fdt, int fd, struct file *file);
+int task_files_install(struct files_descriptor *fdt, int fd, const FileRef *file);
 
 /*
- * 通过文件描述符编号获取文件对象
+ * 通过文件描述符编号获取文件引用
  *
  * @param fdt 文件描述符表
  * @param fd 文件描述符编号
- *
- * @return 文件对象指针（已添加引用）
+ * @param out 输出文件引用
  */
-struct file *task_files_open(struct files_descriptor *fdt, int fd);
+int task_files_open(struct files_descriptor *fdt, int fd, FileRef *out);
 
 /*
  * 关闭文件描述符
