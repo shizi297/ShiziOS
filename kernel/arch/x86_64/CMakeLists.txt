@@ -11,5 +11,3 @@ add_library(x86_64_arch STATIC
 
 # 为x86_64架构模块添加私有包含路径
 target_include_directories(x86_64_arch PRIVATE .)
-
-set_source_files_properties(${X86_ASM_SOURCES} PROPERTIES LANGUAGE C)

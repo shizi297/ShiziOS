@@ -1,7 +1,6 @@
 # C 标准库
 
-# 使用根目录定义的用户态专用标志
-add_compile_options(${BASE_FLAGS} ${EXTRA_FLAGS} ${USER_EXTRA_FLAGS})
+add_compile_options(${EXTRA_FLAGS} ${USER_EXTRA_FLAGS})
 
 # 添加当前目录为包含路径s
 include_directories(${CMAKE_CURRENT_SOURCE_DIR})
@@ -20,5 +19,5 @@ add_library(libc STATIC
 
 # 强制使用 C 编译器处理汇编文件，并抑制未使用的命令行参数警告
 if(LIBC_ASM_SOURCES)
-    set_source_files_properties(${LIBC_ASM_SOURCES} PROPERTIES LANGUAGE C COMPILE_FLAGS "-Wno-unused-command-line-argument")
+    set_source_files_properties(${LIBC_ASM_SOURCES} PROPERTIES COMPILE_FLAGS "-Wno-unused-command-line-argument")
 endif()

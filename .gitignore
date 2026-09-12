@@ -20,7 +20,6 @@ Release/
 *.cache
 out.txt
 
-*.py
 __pycache__/
 *.pyc
 *.pyo
@@ -46,3 +45,4 @@ compile_commands.json
 *.bak
 *.backup
 *.old
+.Trash-*/

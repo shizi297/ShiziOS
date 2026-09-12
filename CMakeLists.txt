@@ -1,19 +1,30 @@
-cmake_minimum_required(VERSION 3.15)
+cmake_minimum_required(VERSION 3.28)
 
 set(CMAKE_SYSTEM_NAME "Generic")
 set(CMAKE_SYSTEM_PROCESSOR "x86_64")
 
-project(ShiziOS)
+project(ShiziOS LANGUAGES C CXX ASM)
 
 # 工具链配置
 set(CMAKE_C_COMPILER clang)
 set(CMAKE_C_COMPILER_TARGET x86_64-elf)
+set(CMAKE_C_COMPILER_AR llvm-ar)
+set(CMAKE_C_COMPILER_RANLIB llvm-ranlib)
+
+set(CMAKE_CXX_COMPILER clang)
+set(CMAKE_CXX_COMPILER_TARGET x86_64-elf)
+set(CMAKE_CXX_COMPILER_AR llvm-ar)
+set(CMAKE_CXX_COMPILER_RANLIB llvm-ranlib)
+
+set(CMAKE_ASM_COMPILER clang)
+set(CMAKE_ASM_COMPILER_TARGET x86_64-elf)
 
 # 查找并启用 ccache
 find_program(CCACHE_FOUND ccache)
 if(CCACHE_FOUND)
     set(CMAKE_C_COMPILER_LAUNCHER ccache)
-    message(STATUS "Using ccache launcher for C compiler: ccache ${CMAKE_C_COMPILER}")
+    set(CMAKE_CXX_COMPILER_LAUNCHER ccache)
+    message(STATUS "Using ccache launcher for C/C++ compiler: ccache ${CMAKE_C_COMPILER}")
 else()
     message(STATUS "No ccache found, using direct compiler: ${CMAKE_C_COMPILER}")
 endif()
@@ -54,12 +65,6 @@ if(CMAKE_INTERPROCEDURAL_OPTIMIZATION)
   add_link_options(-Wl,--threads=${CPU_CORES})
 endif()
 
-# 基础编译选项（所有模式共用）
-set(BASE_FLAGS -std=gnu11 -ffreestanding -fno-strict-aliasing --target=x86_64-elf ${OPT_LEVEL})
-
-# 用户态专用编译选项
-set(USER_EXTRA_FLAGS -fPIC -nostdlib -nostdlibinc --target=x86_64-elf)
-
 # 栈保护标志
 if(STACK)
     set(STACK_PROTECTOR_FLAGS -fstack-protector-all)
@@ -69,17 +74,40 @@ endif()
 
 # 调试标志
 if(DEBUG)
-    set(EXTRA_FLAGS -g -fstack-check -DDEBUG ${STACK_PROTECTOR_FLAGS})
+    set(EXTRA_FLAGS -g -fstack-check -DDEBUG)
 else()
-    set(EXTRA_FLAGS ${STACK_PROTECTOR_FLAGS})
+    set(EXTRA_FLAGS "")
 endif()
 
-# 全局路径（仅公共头文件）
-include_directories(
-    include
-    include/libc
-    config
+# 语言标准
+set(C_STANDARD_FLAG -std=gnu11)
+set(CXX_STANDARD_FLAG -std=gnu++20)
+
+# 公共编译选项（C 和 C++ 共用）
+set(COMMON_COMPILE_FLAGS
+    -ffreestanding
+    -fno-strict-aliasing
+    --target=x86_64-elf
+    ${OPT_LEVEL}
+    ${STACK_PROTECTOR_FLAGS}
+    ${EXTRA_FLAGS}
+    -nostdlib
 )
+
+set(USER_EXTRA_FLAGS ${COMMON_COMPILE_FLAGS} -fpic)
+
+add_compile_options(${COMMON_COMPILE_FLAGS})
+add_compile_options($<$<COMPILE_LANGUAGE:C>:${C_STANDARD_FLAG}>)
+add_compile_options($<$<COMPILE_LANGUAGE:CXX>:${CXX_STANDARD_FLAG}>)
+
+# 公共包含路径
+set(COMMON_INCLUDE_DIRS
+    ${CMAKE_SOURCE_DIR}
+    ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_SOURCE_DIR}/config
+)
+
+include_directories(${COMMON_INCLUDE_DIRS})
 
 # 添加子目录
 add_subdirectory(kernel)          # 内核模块
@@ -114,15 +142,15 @@ endif()
 # 运行QEMU
 add_custom_target(run
     DEPENDS img
-    COMMAND qemu-system-x86_64 
+    COMMAND qemu-system-x86_64
         -machine q35
-        -bios /usr/share/ovmf/OVMF.fd 
-        -drive file=${CMAKE_SOURCE_DIR}/disk/shizios.img,format=raw,if=virtio 
-        -m 2G 
+        -bios /usr/share/ovmf/OVMF.fd
+        -drive file=${CMAKE_SOURCE_DIR}/disk/shizios.img,format=raw,if=virtio
+        -m 2G
         ${DEFAULT_SMP}
         -cpu max,tsc-frequency=2400000000
-        -device virtio-gpu-pci,xres=1280,yres=720 
-        -net none 
+        -device virtio-gpu-pci,xres=1280,yres=720
+        -net none
         -serial stdio
         ${QEMU_LIST}
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
@@ -142,15 +170,15 @@ add_custom_target(ram-img
 # 用内存的img运行qemu
 add_custom_target(ram-run
     DEPENDS ram-img
-    COMMAND qemu-system-x86_64 
+    COMMAND qemu-system-x86_64
         -machine q35
-        -bios /usr/share/ovmf/OVMF.fd 
-        -drive file=/dev/shm/shizios/shizios.img,format=raw,if=virtio 
-        -m 2G 
+        -bios /usr/share/ovmf/OVMF.fd
+        -drive file=/dev/shm/shizios/shizios.img,format=raw,if=virtio
+        -m 2G
         ${DEFAULT_SMP}
         -cpu max,tsc-frequency=2400000000
-        -device virtio-gpu-pci,xres=1280,yres=720 
-        -net none 
+        -device virtio-gpu-pci,xres=1280,yres=720
+        -net none
         -serial stdio
         ${QEMU_LIST}
     WORKING_DIRECTORY /dev/shm/shizios
@@ -159,4 +187,4 @@ add_custom_target(ram-run
 # 输出目录配置
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
-set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+set(CMAKE_EXECUTABLE_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
