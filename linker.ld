@@ -37,6 +37,12 @@ SECTIONS
         *(.rodata .rodata.*)
     } :all
 
+    . = ALIGN(8);
+    .kobject : {
+        KEEP(*(.kobject))
+        KEEP(*(.kobject.*))
+    } :all
+
     .initcall : ALIGN(8) {
         __start_initcall_fs_0 = .;
         KEEP(*(.initcall_fs_0))
@@ -61,6 +67,22 @@ SECTIONS
         PROVIDE(__stack_chk_guard = .);
         LONG(0x595e9fbd94fda766);
     } :all
+
+    . = ALIGN(8);
+    __init_array_start = .;
+    .init_array : {
+        KEEP(*(.init_array))
+        KEEP(*(.init_array.*))
+    } :all
+    __init_array_end = .;
+
+    . = ALIGN(8);
+    __fini_array_start = .;
+    .fini_array : {
+        KEEP(*(.fini_array))
+        KEEP(*(.fini_array.*))
+    } :all
+    __fini_array_end = .;
 
     .bss : {
         __bss_start = .;

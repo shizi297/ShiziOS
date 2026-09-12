@@ -80,6 +80,16 @@ void _start(uint64_t logical_id_raw) {
         size_t bss_size = __bss_end - __bss_start;
         if (bss_size) 
             memset(__bss_start, 0, bss_size);
+
+        // 遍历 .init_array，执行全局 C++ 对象构造
+        extern void (*__init_array_start[])(void);
+        extern void (*__init_array_end[])(void);
+
+        for (
+             void (**fn)(void) = __init_array_start;
+             fn < __init_array_end;
+             fn++
+            ) (*fn)();
     } 
 
     // 数据错误
