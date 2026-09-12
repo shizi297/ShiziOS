@@ -5,12 +5,19 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define NO_PMM
 #include <stdint.h>
 #include <stdbool.h>
 #include <mm/vmm_types.h>
 #include <mm/pmm.h>
-#include <vfs.h>
+#include <kobj/path.h>
+
+// 默认使用正常内存区域
+#define kheap_alloc(size) kheap_alloc_raw((size), ZONE_NORMAL)
 
 typedef struct vmm_as as_t;
 
@@ -22,10 +29,7 @@ typedef struct vmm_as as_t;
  *
  * @return 虚拟地址
  */
-void* _kheap_alloc(uint64_t size, uint8_t zone);
-
-// 默认使用正常内存区域
-#define kheap_alloc(size) _kheap_alloc((size), ZONE_NORMAL)
+void* kheap_alloc_raw(uint64_t size, uint8_t zone);
 
 /**
  * 释放内核堆内存
@@ -137,7 +141,7 @@ void *vheap_file_alloc(
     uint8_t flags,
     const char *path,
     uint64_t offset,
-    const struct path *pwd
+    const Path *pwd
 );
 
 /**
@@ -214,3 +218,7 @@ uintptr_t vheap_get_kernel_pgd(void);
  * @return 页全局目录的物理地址
  */
 uintptr_t vheap_get_as_pgd(as_t *as);
+
+#ifdef __cplusplus
+}
+#endif

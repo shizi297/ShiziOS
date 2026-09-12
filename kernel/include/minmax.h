@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #ifdef __CHECKER__
     #define min(a, b) ((a) < (b) ? (a) : (b))
     #define max(a, b) ((a) > (b) ? (a) : (b))
@@ -156,4 +160,8 @@
         long long:     clamp_llong, \
         unsigned long long: clamp_ullong \
     )((val), (lo), (hi))
+#endif
+
+#ifdef __cplusplus
+}
 #endif

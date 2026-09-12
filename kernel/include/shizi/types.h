@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 
 // 用于标记在公开头文件中只能被架构内部使用的东西
@@ -59,3 +63,7 @@ typedef union {
     uint32_t u32;
     uint64_t u64;
 } word_t;
+
+#ifdef __cplusplus
+}
+#endif

@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // 将函数指针放入初始化段，由 initcall 遍历调用
 #define INITCALL(group, level, fn) \
     static void (*__initcall_##fn)(void) \
@@ -22,3 +26,7 @@
             (*fn)(); \
         } \
     } while(0)
+    
+#ifdef __cplusplus
+}
+#endif

@@ -5,8 +5,12 @@
 
 #pragma once
 
-#include <string.h>
-#include <errno.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#include <libc/string.h>
+#include <libc/errno.h>
 #include <heap.h>
 
 // 用于标注类型
@@ -194,16 +198,20 @@
 
 static inline char *strdup(const char *s) {
     size_t l = strlen(s);
-    char *d = kheap_alloc(l + 1);
+    char *d = (char *)kheap_alloc(l + 1);
     if (!d) return NULL;
-    return memcpy(d, s, l + 1);
+    return (char *)memcpy(d, s, l + 1);
 }
 
 static inline char *strndup(const char *s, size_t n) {
     size_t l = strnlen(s, n);
-    char *d = kheap_alloc(l + 1);
+    char *d = (char *)kheap_alloc(l + 1);
     if (!d) return NULL;
     memcpy(d, s, l);
     d[l] = '\0';
     return d;
 }
+
+#ifdef __cplusplus
+}
+#endif

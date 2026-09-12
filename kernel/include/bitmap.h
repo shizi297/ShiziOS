@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stddef.h>
 #include <stdint.h>
 #include <stdbool.h>
@@ -159,3 +163,7 @@ static inline uint32_t bitmap_find(const bitmap_t *map, uint32_t bits, uint32_t 
     }
     return bits;
 }
+
+#ifdef __cplusplus
+}
+#endif

@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <list.h>
@@ -60,3 +64,7 @@ static inline void mutex_unlock(mutex_t *m) {
     m->owner = NULL;
     waitqueue_wake_up(&m->wait_queue);   // 唤醒一个等待者
 }
+
+#ifdef __cplusplus
+}
+#endif

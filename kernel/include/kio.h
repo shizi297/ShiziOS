@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdarg.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -51,3 +55,7 @@ void printk(const char *fmt, ...);
 
 __attribute__((noreturn))
 void printp(const char *fmt, ...);
+
+#ifdef __cplusplus
+}
+#endif

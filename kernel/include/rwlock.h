@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 #include <stdatomic.h>
 #include <asm/processor.h>
@@ -98,3 +102,7 @@ static inline void rwlock_write_unlock_irqrestore(rwlock_t *rw, uint64_t flags) 
     rwlock_write_unlock(rw);
     write_cpu_flags(flags);
 }
+
+#ifdef __cplusplus
+}
+#endif

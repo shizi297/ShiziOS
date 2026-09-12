@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <asm/processor.h>
@@ -51,3 +55,7 @@ static inline void spin_unlock_irqrestore(spinlock_t *lock, uint64_t flags) {
     spin_unlock(lock);
     write_cpu_flags(flags);
 }
+
+#ifdef __cplusplus
+}
+#endif

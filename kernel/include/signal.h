@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 #include <stdatomic.h>
 #include <stdbool.h>
@@ -122,3 +126,8 @@ void signal_exec(struct task_struct *task, struct pt_regs *regs);
  */
 bool signal_blocked_op(struct signal_struct *sig, int how,
                        const signal_t *set, signal_t *oldset);
+
+
+#ifdef __cplusplus
+}
+#endif

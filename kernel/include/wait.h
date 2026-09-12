@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <list.h>
 #include <spinlock.h>
 #include <task.h>
@@ -96,3 +100,7 @@ do { \
     waitqueue_del((wq), &__entry); \
     spin_unlock(&(wq)->lock); \
 } while (0)
+
+#ifdef __cplusplus
+}
+#endif

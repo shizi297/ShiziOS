@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 
 // ShiziOS ABI 标识字符串
@@ -19,3 +23,7 @@ struct note_shizios {
     uint32_t type;                           // NOTE_SHIZIOS_TYPE
     char name[sizeof(NOTE_SHIZIOS_NAME)];    // "ShiziOS\0"
 } __attribute__((packed, aligned(4)));
+
+#ifdef __cplusplus
+}
+#endif

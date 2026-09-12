@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #define EPERM            1   // 操作不允许
 #define ENOENT           2   // 无此文件或目录
 #define ESRCH            3   // 无此进程
@@ -139,3 +143,7 @@
 #define ENOTRECOVERABLE 131  // 状态不可恢复
 #define ERFKILL         132  // 射频kill
 #define EHWPOISON       133  // 硬件内存错误
+
+#ifdef __cplusplus
+}
+#endif

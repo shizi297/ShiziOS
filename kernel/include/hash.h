@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -123,3 +127,7 @@ static inline void hash_del(struct hlist_node *node) {
 #define hash_for_each_safe(pos, n, ht) \
     for (size_t _bkt = 0; _bkt < (ht)->bucket_count; _bkt++) \
         hlist_for_each_safe(pos, n, &(ht)->buckets[_bkt])
+        
+#ifdef __cplusplus
+}
+#endif

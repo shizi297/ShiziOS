@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <vfs.h>
 #include <shizi/types.h>
 
@@ -49,3 +53,7 @@ void drivers_register_fops(drivers_minor_devt *minor_handle, struct file_operati
 
 // 注销主设备号的 fops
 void drivers_unregister_fops(drivers_minor_devt *minor_handle);
+
+#ifdef __cplusplus
+}
+#endif

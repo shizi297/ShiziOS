@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
@@ -59,6 +63,8 @@ static inline dynarr_t *dynarr_create(
         DYNARR_FREE(d);
         return NULL;
     }
+
+    memset(d->arr, 0, init_capacity * element_size);
 
     d->element_size = element_size;
     d->dynarr_count = init_capacity;
@@ -407,3 +413,7 @@ static inline bool dynarr_bitmap_test(dynarr_t *bitmap, uint32_t bit) {
 static inline void dynarr_bitmap_destroy(dynarr_t *bitmap) {
     dynarr_destroy(bitmap);
 }
+
+#ifdef __cplusplus
+}
+#endif

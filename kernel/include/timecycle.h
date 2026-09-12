@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 
 #define NSEC_PER_SEC  1000000000ULL
@@ -96,3 +100,7 @@ static inline uint64_t timecycle_ns_to_cycles(
  * @return 纳秒秒时间
  */
 #define timecycle_s_to_ns(s) ((__uint128_t)(s) * NSEC_PER_SEC)
+
+#ifdef __cplusplus
+}
+#endif

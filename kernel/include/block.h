@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 #include <stddef.h>
 #include <drivers.h>
@@ -119,3 +123,6 @@ int block_write_sectors(dev_t dev, uint64_t sector, const void *buf, size_t coun
  */
 int block_flush(dev_t dev);
 
+#ifdef __cplusplus
+}
+#endif

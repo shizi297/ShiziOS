@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 #include <stddef.h>
 
@@ -48,3 +52,7 @@ void sha256(
     size_t len,
     uint8_t digest[32]
 );
+
+#ifdef __cplusplus
+}
+#endif

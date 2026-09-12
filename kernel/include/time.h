@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <kio.h>
@@ -248,3 +252,7 @@ static inline bool time_data_init(void) {
     TIME_PRINT("time data init success");
     return true;
 }
+
+#ifdef __cplusplus
+}
+#endif

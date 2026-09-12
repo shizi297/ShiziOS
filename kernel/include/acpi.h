@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 #include <stdbool.h>
 #include <uacpi/uacpi.h>
@@ -92,3 +96,7 @@ bool acpi_foreach_subtable(
     uacpi_subtable_iteration_callback callback,
     void *context
 );
+
+#ifdef __cplusplus
+}
+#endif

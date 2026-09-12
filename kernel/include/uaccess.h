@@ -5,6 +5,10 @@
 
 #pragma once
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 #include <stdint.h>
 #include <stdbool.h>
 #include <klibc.h>
@@ -128,3 +132,7 @@ int uaccess_strncpy_from_user(char *dst, const char __uptr *src, size_t max);
  * @return 字符串长度（不含 '\0'）
  */
 int uaccess_strnlen_user(const char __uptr *s, size_t max);
+
+#ifdef __cplusplus
+}
+#endif
