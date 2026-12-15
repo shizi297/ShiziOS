@@ -1,0 +1,11 @@
+[package]
+name = "boot"
+version = "26.1.0"
+edition = "2024"
+
+[dependencies.limine]
+git = "https://github.com/tyler569/limine-boot-rust"
+rev = "0a2ae3b7bc88f51f0633f8908d70fe66fc478703"
+
+[dependencies.lf-sync]
+workspace = true

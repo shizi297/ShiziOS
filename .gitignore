@@ -1,40 +1,56 @@
+# Rust
+/target/
+Cargo.lock
+**/*.rs.bk
+*.pdb
+*.d
+*.rlib
+*.rmeta
+
+# build outputs
+/dist/
+/distro/
+/build/
+/bin/
+/obj/
+*.iso
+*.img
+*.efi
+*.bin
 *.o
 *.obj
 *.out
 *.so
 *.dll
-*.bin
 *.a
 *.lib
 
-build/
-dist/
-bin/
-obj/
-Debug/
-Release/
-
+# logs / temp
 *.log
 *.tmp
 *.temp
 *.cache
 out.txt
 
+# python
 __pycache__/
 *.pyc
 *.pyo
 .pytest_cache/
 
+# editors
 .vscode/
 .idea/
 *.swp
 *~
 *.sublime-*
 
+# OS
 .DS_Store
 Thumbs.db
 desktop.ini
 
+# old cmake leftovers
 CMakeCache.txt
 CMakeFiles/
 cmake_install.cmake
@@ -42,6 +58,7 @@ Makefile
 install_manifest.txt
 compile_commands.json
 
+# backups
 *.bak
 *.backup
 *.old

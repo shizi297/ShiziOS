@@ -1,0 +1,25 @@
+[workspace]
+resolver = "2"
+members = [
+    "kernel/arch",
+    "kernel/arch/api",
+    "kernel/arch/x86_64",
+    "klib/lf-sync",
+    "klib/lf-bitmap",
+    "kernel",
+    "kernel/boot",
+    "kernel/console",
+    "kernel/mm",
+    "xtask",
+]
+exclude = ["distro"]
+
+[workspace.dependencies]
+arch = { path = "kernel/arch" }
+arch-api = { path = "kernel/arch/api" }
+arch-x86_64 = { path = "kernel/arch/x86_64" }
+lf-sync = { path = "klib/lf-sync" }
+lf-bitmap = { path = "klib/lf-bitmap" }
+boot = { path = "kernel/boot" }
+console = { path = "kernel/console" }
+mm = { path = "kernel/mm" }

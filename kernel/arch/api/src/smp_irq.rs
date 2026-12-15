@@ -1,0 +1,26 @@
+/// 内核逻辑 CPU 编号
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct CpuId(pub u32);
+
+/// IPI 目标
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmpIrqTarget {
+    Cpu(CpuId),
+    All,
+    AllExceptSelf,
+    Self_,
+}
+
+/// IPI 语义
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmpIrqMessage {
+    Reschedule,
+    TlbShootdown,
+    Stop,
+    FunctionCall,
+}
+
+/// 跨 CPU 中断发送接口
+pub trait SmpIrq: Send + Sync {
+    fn send_irq(&self, target: SmpIrqTarget, message: SmpIrqMessage);
+}

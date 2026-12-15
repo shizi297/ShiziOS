@@ -1,0 +1,13 @@
+[package]
+name = "arch-x86_64"
+version = "26.1.0"
+edition = "2024"
+
+[lib]
+name = "arch_x86_64"
+
+[dependencies]
+arch-api = { workspace = true }
+x86_64 = { version = "0.15.5", default-features = false, features = ["instructions"] }
+raw-cpuid = "11.6"
+linkme = "0.3"

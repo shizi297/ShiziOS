@@ -1,0 +1,10 @@
+[package]
+name = "lf-sync"
+version = "26.1.0"
+edition = "2024"
+
+[lib]
+name = "lf_sync"
+
+[dependencies]
+arch = { workspace = true }

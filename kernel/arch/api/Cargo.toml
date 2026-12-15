@@ -1,0 +1,7 @@
+[package]
+name = "arch-api"
+version = "26.1.0"
+edition = "2024"
+
+[lib]
+name = "arch_api"

@@ -1,0 +1,16 @@
+[package]
+name = "kernel"
+version = "26.1.0"
+edition = "2024"
+
+[[bin]]
+name = "kernel"
+path = "main.rs"
+
+[dependencies]
+boot = { workspace = true }
+arch = { workspace = true }
+lf-sync = { workspace = true }
+console = { workspace = true }
+mm = { workspace = true }
+

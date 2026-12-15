@@ -1,0 +1,15 @@
+[package]
+name = "console"
+version = "26.1.0"
+edition = "2024"
+
+[lib]
+name = "console"
+
+[dependencies]
+arch = { workspace = true }
+lf-sync = { workspace = true }
+some-serial = "=0.7.8"
+
+[build-dependencies]
+toml = "0.8"

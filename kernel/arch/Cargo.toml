@@ -1,0 +1,13 @@
+[package]
+name = "arch"
+version = "26.1.0"
+edition = "2024"
+
+[lib]
+name = "arch"
+
+[dependencies]
+arch-api = { workspace = true }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+arch-x86_64 = { workspace = true }

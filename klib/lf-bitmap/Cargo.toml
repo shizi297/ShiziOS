@@ -1,0 +1,7 @@
+[package]
+name = "lf-bitmap"
+version = "26.1.0"
+edition = "2024"
+
+[lib]
+name = "lf_bitmap"

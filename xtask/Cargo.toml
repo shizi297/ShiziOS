@@ -1,0 +1,16 @@
+[package]
+name = "xtask"
+version = "26.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+lzma-rs = "0.3"
+ovmf-prebuilt = "0.2"
+serde_json = "1"
+tar = "0.4"
+toml = "0.8"
+ureq = "3"
+zip = "2"
+sha2 = "0.10"

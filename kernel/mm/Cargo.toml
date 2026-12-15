@@ -1,0 +1,14 @@
+[package]
+name = "mm"
+version = "26.1.0"
+edition = "2024"
+
+[lib]
+name = "mm"
+
+[dependencies]
+arch = { workspace = true }
+lf-sync = { workspace = true }
+lf-bitmap = { workspace = true }
+boot = { workspace = true }
+console = { workspace = true }

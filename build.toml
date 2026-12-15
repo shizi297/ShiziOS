@@ -1,0 +1,10 @@
+[target]
+arch = "x86_64"
+
+[kmsg]
+slots = 256
+payload = 1024
+
+[log]
+maxlevel = "info"
+kaomoji = true
