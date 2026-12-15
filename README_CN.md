@@ -1,57 +1,73 @@
 # ShiziOS
 
-ShiziOS 是一个轻量级的操作系统。目前仅支持 x86_64 架构，使用 bootboot 引导程序，支持多核，正在积极开发中。
+ShiziOS 是一个拥有自研 Unix-like 内核的轻量级实用型个人操作系统。
 
-## 如何使用
+## 关于
 
-### 预编译版本
-本项目提供预编译版本。`disk` 文件夹中包含一个镜像文件，该镜像已在 QEMU 中测试通过。
+ShiziOS 的目标是成为一个轻量但完整的个人操作系统：
+拥有自己的 Unix-like 内核、图形界面、现代特性与 API。
 
-### 从源码构建
-你需要安装以下组件：
-- clang
-- cmake
-- make
-- python3
+它不以极致性能为首要目标，但要求系统足够流畅；
+相比性能数字，它更重视清晰、可扩展的架构。
 
-在项目根目录下执行以下命令：
-1. `mkdir build && cd build`
-2. `cmake ..`
-3. `make`
-4. `make img`
+项目首先服务于作者自己的日常使用，并希望在此基础上逐步形成自己的软件生态和小社区。
 
-## 项目目录说明
-- `include`：系统头文件
-- `lib`：公共库
-- `config`：构建与运行配置
-- `disk`：预编译镜像与编译项目需要的二进制
-- `scripts`：构建辅助脚本
-- `LICENSES`：第三方许可证
-- `kernel`：内核主目录
-  - `kernel/include`：内核内部公共头文件
-  - `kernel/init`：内核初始化
-  - `kernel/arch/${ARCH}`：架构相关代码
-  - `kernel/arch/${ARCH}/include`：架构内部头文件
-  - `kernel/arch/${ARCH}/include/asm`：架构相关提供给通用的头文件
-  - `kernel/mm`：通用内存管理
-  - `kernel/task`：任务管理
-  - `kernel/exec`：程序执行与加载
-  - `kernel/sync`：同步原语
-  - `kernel/ipc`：进程间通信
-  - `kernel/syscall`：系统调用
-  - `kernel/time`：时间子系统
-  - `kernel/lib`：内核库函数
-  - `kernel/drivers`：设备驱动
-  - `kernel/block`：块设备层
-  - `kernel/fs`：文件系统
-  - `kernel/test`：测试模块
+## 构建与运行
+
+首次构建前需要获取 Limine 和 OVMF 资源：
+
+```bash
+cargo xtask update
+```
+
+`make kernel` 不需要这些资源；`make boot` 需要 Limine，`run` 还需要 OVMF。
+
+只编译内核：
+
+```bash
+cargo xtask make kernel
+```
+
+构建内核和 ISO：
+
+```bash
+cargo xtask make boot
+```
+
+只要内核、Limine 和 `limine.conf` 没有变化，`make boot` 会复用已有 ISO。需要强制重新生成时：
+
+```bash
+cargo xtask make boot --force
+```
+
+没有指定 ISO 时，`run` 会先完成构建，再启动 QEMU：
+
+```bash
+cargo xtask run
+```
+
+已有 ISO 时可以直接运行：
+
+```bash
+cargo xtask run --iso build/shizios.iso
+```
+
+串口日志中包含 kaomoji 和 emoji。只有当你通过终端查看串口输出，并且终端无法正确显示这些字符时，才需要关闭它们：
+
+```bash
+cargo xtask config --log-kaomoji=false
+```
+
+如果通过系统内部的图形界面查看日志，或者在终端中显示正常，则不需要调整这一项。
+
+目标架构和日志等配置通过 `cargo xtask config` 修改。完整命令和选项见 `cargo xtask --help`，外部工具依赖见 `cargo xtask deps`。
 
 ## 项目主页
-**主要开发平台：GitHub。**
 
-GitHub 仓库：[https://github.com/shizi297/ShiziOS/](https://github.com/shizi297/ShiziOS/)
+主要开发平台是 GitHub：[shizi297/ShiziOS](https://github.com/shizi297/ShiziOS/)
 
-所有 Issues 和 Pull Requests 请提交到 GitHub。
+Issues 和 Pull Requests 请提交到 GitHub。
 
 ## 许可证
-本项目采用 Apache License, Version 2.0 开源协议，详情请见 `LICENSE` 文件。
+
+本项目采用 Apache License 2.0 开源协议。详情请见 [LICENSE](LICENSE)。
