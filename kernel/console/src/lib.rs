@@ -93,7 +93,10 @@ fn emit(level: Level, args: fmt::Arguments<'_>, kaomoji: Option<&'static str>) {
     };
 
     #[cfg(not(kaomoji))]
-    let kaomoji: Option<&'static str> = None;
+    let kaomoji: Option<&'static str> = {
+        let _ = kaomoji;
+        None
+    };
 
     kmsg::push(level, prefix, args, kaomoji);
 
