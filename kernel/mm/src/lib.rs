@@ -285,23 +285,23 @@ pub fn init() -> Option<()> {
     console::info!("Memblock bitmap {} KiB", bitmap_bytes.div_ceil(1024));
 
     let block = BlockAllocator::new(bm);
-    console::info!("Memblock's hard at work!"; ">𖥦<");
+    console::flavor!("Memblock's hard at work!"; ">𖥦<");
 
     let allocator: &'static dyn Allocator = buddy::Buddy::new(early_allocator(block))
         .map_or_else(
             |early| {
                 console::warn!("Buddy initialization failed"; "Buddy's having a bad day...");
                 console::info!("selected physical allocator: early");
-                console::info!("[Early] Oh... me?"; "₌᳐⦁֊⦁₌᳐੭💬");
+                console::flavor!("[Early] Oh... me?"; "₌᳐⦁֊⦁₌᳐੭💬");
                 promote(early)
             },
             |buddy| {
                 console::info!("selected physical allocator: Buddy");
-                console::info!("[Buddy] Yayyy~!"; "˶ᗜᜊᗜ˶");
+                console::flavor!("[Buddy] Yayyy~!"; "˶ᗜᜊᗜ˶");
                 promote(buddy_allocator(buddy))
             },
         );
     publish(allocator);
-    console::info!("Memory manager's keeping house!"; "᳐˶ᵒ ᜊ ˂˶");
+    console::flavor!("Memory manager's keeping house!"; "᳐˶ᵒ ᜊ ˂˶");
     Some(())
 }

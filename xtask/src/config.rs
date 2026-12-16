@@ -146,6 +146,7 @@ pub(crate) fn run<M: ToolScope>(args: ConfigArgs) -> Result<()> {
     let kmsg_slots = args.kmsg_slots;
     let kmsg_payload = args.kmsg_payload;
     let kaomoji = args.log_kaomoji;
+    let flavor = args.log_flavor;
     let level = args.log_maxlevel.map(|level| level.as_str().to_string());
     let arch = match requested {
         Some(arch) => arch,
@@ -167,6 +168,7 @@ pub(crate) fn run<M: ToolScope>(args: ConfigArgs) -> Result<()> {
     let slots = kmsg_slots.unwrap_or(256);
     let payload = kmsg_payload.unwrap_or(1024);
     let kaomoji = kaomoji.unwrap_or(true);
+    let flavor = flavor.unwrap_or(true);
     let level = level.unwrap_or_else(|| "info".to_string());
     if !matches!(level.as_str(), "error" | "warn" | "info" | "debug" | "trace") {
         bail!("level must be error, warn, info, debug, or trace");
@@ -185,7 +187,7 @@ pub(crate) fn run<M: ToolScope>(args: ConfigArgs) -> Result<()> {
     fs::write(
         &path,
         format!(
-            "[target]\narch = \"{arch}\"\n\n[kmsg]\nslots = {slots}\npayload = {payload}\n\n[log]\nkaomoji = {kaomoji}\nmaxlevel = \"{level}\"\n"
+            "[target]\narch = \"{arch}\"\n\n[kmsg]\nslots = {slots}\npayload = {payload}\n\n[log]\nkaomoji = {kaomoji}\nflavor = {flavor}\nmaxlevel = \"{level}\"\n"
         ),
     )
     .with_context(|| format!("write {}", path.display()))?;
@@ -194,6 +196,7 @@ pub(crate) fn run<M: ToolScope>(args: ConfigArgs) -> Result<()> {
     println!("kmsg payload = {payload}");
     println!("kmsg buffer = {total} bytes");
     println!("kaomoji = {kaomoji}");
+    println!("flavor = {flavor}");
     println!("maxlevel = {level}");
     let _ = std::marker::PhantomData::<M>;
     Ok(())

@@ -102,6 +102,9 @@ struct ConfigArgs {
     /// Enable kaomoji
     #[arg(long)]
     log_kaomoji: Option<bool>,
+    /// Enable playful log text
+    #[arg(long)]
+    log_flavor: Option<bool>,
     /// Maximum enabled log level
     #[arg(long, value_enum)]
     log_maxlevel: Option<LogLevel>,

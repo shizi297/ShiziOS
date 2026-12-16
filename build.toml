@@ -6,5 +6,6 @@ slots = 256
 payload = 1024
 
 [log]
-maxlevel = "info"
 kaomoji = true
+flavor = true
+maxlevel = "info"

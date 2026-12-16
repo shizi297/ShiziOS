@@ -34,8 +34,8 @@ fn kmain(info: BootInfo) -> ! {
     console::set_backend(backend);
 
     console::info!("ShiziOS: kernel entered");
-    console::info!("[Kernel] Ehh~?");
-    console::info!("[Kernel] Am I up?"; "(๑•̀ㅂ•́)و✧");
+    console::flavor!("[Kernel] Ehh~?");
+    console::flavor!("[Kernel] Am I up?"; "(๑•̀ㅂ•́)و✧");
 
     let cpu = match arch::init() {
         Some(cpu) => cpu,
@@ -79,14 +79,14 @@ fn kmain(info: BootInfo) -> ! {
         console::info!("cmdline: {}", info.kernel.cmdline);
     }
 
-    console::info!("ShiziOS is ready to get to work"; "ᗜ 𖥦 ᗜ");
+    console::flavor!("ShiziOS is ready to get to work"; "ᗜ 𖥦 ᗜ");
 
     // kmsg
     let (kmsg_slots, kmsg_payload) = console::kmsg_config();
     console::info!("kmsg slots: {}", kmsg_slots);
     console::info!("kmsg payload: {} bytes", kmsg_payload);
     console::info!("kmsg buffer: {} bytes", kmsg_slots * (32 + kmsg_payload));
-    console::info!("kmsg's taking notes!"; "(´｡• ᵕ •｡`)");
+    console::flavor!("kmsg's taking notes!"; "(´｡• ᵕ •｡`)");
 
     // 早期串口
     console::info!("early serial kind: {:?}", EARLY_SERIAL.kind());
@@ -102,8 +102,8 @@ fn kmain(info: BootInfo) -> ! {
         Some(port) => console::info!("early serial port: Some({:#x})", port),
         None => console::info!("early serial port: None"),
     }
-    console::info!("early serial's on the line!"; "(˶ᵔ ᵕ ᵔ˶)");
-    console::info!("[EarlySerial] Um... hello...?"; "૮꒰ྀི > . < ꒱ྀིა");
+    console::flavor!("early serial's on the line!"; "(˶ᵔ ᵕ ᵔ˶)");
+    console::flavor!("[EarlySerial] Um... hello...?"; "૮꒰ྀི > . < ꒱ྀིა");
 
     if mm::init().is_none() {
         panic!("MM init failed");

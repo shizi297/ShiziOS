@@ -75,6 +75,15 @@ fn main() {
     }
     println!("cargo:rustc-check-cfg=cfg(kaomoji)");
 
+    let flavor = doc.get("log")
+        .and_then(|log| log.get("flavor"))
+        .and_then(toml::Value::as_bool)
+        .unwrap_or(true);
+    if flavor {
+        println!("cargo:rustc-cfg=flavor");
+    }
+    println!("cargo:rustc-check-cfg=cfg(flavor)");
+
     let out = PathBuf::from(env::var("OUT_DIR").unwrap()).join("kmsg_config.rs");
     fs::write(
         &out,

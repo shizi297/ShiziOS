@@ -48,6 +48,7 @@ pub fn set_backend(backend: &'static dyn ConsoleBackend) {
     *BACKEND.lock() = Some(backend);
 }
 
+#[cfg(flavor)]
 struct WarningBody<'a> {
     prefix: &'static str,
     default_message: &'static str,
@@ -56,6 +57,7 @@ struct WarningBody<'a> {
     kaomoji: Option<&'static str>,
 }
 
+#[cfg(flavor)]
 impl fmt::Display for WarningBody<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.prefix)?;
@@ -116,28 +118,51 @@ fn emit_styled(
     message: Option<fmt::Arguments<'_>>,
     reason: fmt::Arguments<'_>,
 ) {
-    let prefix = match level {
-        Level::Warn => "[ShiziOS] warning: ",
-        Level::Error => "[ShiziOS] error: ",
-        _ => panic!("emit_styled only supports warn/error"),
-    };
-    #[cfg(kaomoji)]
-    let kaomoji = match level {
-        Level::Warn => Some("(｡•́︿•̀｡)"),
-        Level::Error => Some("՞⩌⌯⩌՞"),
-        _ => None,
-    };
-    #[cfg(not(kaomoji))]
-    let kaomoji: Option<&'static str> = None;
+    #[cfg(flavor)]
+    {
+        let prefix = match level {
+            Level::Warn => "[ShiziOS] warning: ",
+            Level::Error => "[ShiziOS] error: ",
+            _ => panic!("emit_styled only supports warn/error"),
+        };
+        #[cfg(kaomoji)]
+        let kaomoji = match level {
+            Level::Warn => Some("(｡•́︿•̀｡)"),
+            Level::Error => Some("՞⩌⌯⩌՞"),
+            _ => None,
+        };
+        #[cfg(not(kaomoji))]
+        let kaomoji: Option<&'static str> = None;
 
-    let body = WarningBody {
-        prefix,
-        default_message,
-        message,
-        reason,
-        kaomoji,
-    };
-    emit_raw(level, format_args!("{}", body));
+        let body = WarningBody {
+            prefix,
+            default_message,
+            message,
+            reason,
+            kaomoji,
+        };
+        emit_raw(level, format_args!("{}", body));
+    }
+    #[cfg(not(flavor))]
+    {
+        let prefix = match level {
+            Level::Warn => "[ShiziOS] warning reason: ",
+            Level::Error => "[ShiziOS] error reason: ",
+            _ => panic!("emit_styled only supports warn/error"),
+        };
+        let _ = (default_message, message);
+        #[cfg(kaomoji)]
+        {
+            let kaomoji = match level {
+                Level::Warn => "(｡•́︿•̀｡)",
+                Level::Error => "՞⩌⌯⩌՞",
+                _ => unreachable!(),
+            };
+            emit_raw(level, format_args!("{prefix}{reason} {kaomoji}"));
+        }
+        #[cfg(not(kaomoji))]
+        emit_raw(level, format_args!("{prefix}{reason}"));
+    }
 }
 
 #[doc(hidden)]
@@ -218,6 +243,20 @@ macro_rules! info {
     ($($arg:tt)*) => {
         $crate::__log($crate::Level::Info, format_args!($($arg)*))
     };
+}
+
+#[cfg(flavor)]
+#[macro_export]
+macro_rules! flavor {
+    ($($tt:tt)*) => {
+        $crate::info!($($tt)*)
+    };
+}
+
+#[cfg(not(flavor))]
+#[macro_export]
+macro_rules! flavor {
+    ($($tt:tt)*) => {};
 }
 
 #[cfg(not(log_debug))]
