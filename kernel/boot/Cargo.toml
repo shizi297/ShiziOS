@@ -2,6 +2,7 @@
 name = "boot"
 version = "0.1.0"
 edition = "2024"
+rust-version.workspace = true
 
 [dependencies.limine]
 git = "https://github.com/tyler569/limine-boot-rust"

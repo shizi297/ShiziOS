@@ -14,6 +14,9 @@ members = [
 ]
 exclude = ["distro"]
 
+[workspace.package]
+rust-version = "1.100.1"
+
 [workspace.dependencies]
 arch = { path = "kernel/arch" }
 arch-api = { path = "kernel/arch/api" }
