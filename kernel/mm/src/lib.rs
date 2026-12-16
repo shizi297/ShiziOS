@@ -1,10 +1,11 @@
 #![no_std]
 
-//! 物理内存初始化
+//! 内存管理
 
 #[cfg(test)]
 extern crate std;
 
+mod allocator;
 mod block;
 mod buddy;
 mod memory;
@@ -15,8 +16,6 @@ use core::ptr::NonNull;
 
 use arch::{PhysAddr, VirtAddr};
 
-use lf_sync::{OnceLock, SpinLockIrq};
-
 use boot::MemoryRegionKind;
 use lf_bitmap::{Bitmap, One};
 
@@ -24,14 +23,7 @@ use block::BlockAllocator;
 
 use crate::memory::{PhysicalPageSource, Pfn, PAGE_SIZE, phys_to_virt, virt_to_phys};
 
-/// 指向全局物理分配器的类型化引用
-struct AllocatorRef(&'static dyn Allocator);
-
-// SAFETY: 所有访问都会经过中断安全自旋锁串行化
-unsafe impl Send for AllocatorRef {}
-
-static PHYSICAL_ALLOCATOR: OnceLock<SpinLockIrq<AllocatorRef, arch::IrqSaveImpl>> =
-    OnceLock::new();
+pub use allocator::{AllocFlags, Anon, File, GlobalAllocator, KernelAllocator, Mmio, Phys};
 
 /// 遍历引导信息内存映射，仅返回标记为 Usable 的可用物理内存区域，产出 (base, length)
 fn usable_regions() -> impl Iterator<Item = (PhysAddr, usize)> {
@@ -258,17 +250,7 @@ fn promote<A: Allocator + 'static>(allocator: A) -> &'static dyn Allocator {
     allocator_ref
 }
 
-/// 将选中的物理分配器发布为全局物理分配器
-fn publish(allocator: &'static dyn Allocator) {
-    if PHYSICAL_ALLOCATOR
-        .set(SpinLockIrq::new(AllocatorRef(allocator)))
-        .is_err()
-    {
-        panic!("physical allocator already initialized");
-    }
-}
-
-/// 初始化物理页分配器子系统
+/// 初始化内存管理子系统
 pub fn init() -> Option<()> {
     let limit = physical_address_limit();
     let pages = usable_page_count();
@@ -301,7 +283,7 @@ pub fn init() -> Option<()> {
                 promote(buddy_allocator(buddy))
             },
         );
-    publish(allocator);
+    allocator::publish(allocator);
     console::flavor!("Memory manager's keeping house!"; "᳐˶ᵒ ᜊ ˂˶");
     Some(())
 }
