@@ -6,6 +6,7 @@ members = [
     "kernel/arch/x86_64",
     "klib/lf-sync",
     "klib/lf-bitmap",
+    "klib/lf-percpu",
     "kernel",
     "kernel/boot",
     "kernel/console",
