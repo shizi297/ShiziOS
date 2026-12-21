@@ -34,6 +34,7 @@ fn available_archs(root: &Path) -> Vec<String> {
     let Ok(entries) = fs::read_dir(root.join("kernel/arch")) else {
         return archs;
     };
+
     for entry in entries.flatten() {
         if entry.path().join("build.toml").is_file() {
             if let Some(name) = entry.file_name().to_str() {
@@ -170,15 +171,21 @@ pub(crate) fn run<M: ToolScope>(args: ConfigArgs) -> Result<()> {
     let kaomoji = kaomoji.unwrap_or(true);
     let flavor = flavor.unwrap_or(true);
     let level = level.unwrap_or_else(|| "info".to_string());
-    if !matches!(level.as_str(), "error" | "warn" | "info" | "debug" | "trace") {
+
+    if !matches!(
+        level.as_str(),
+        "error" | "warn" | "info" | "debug" | "trace"
+    ) {
         bail!("level must be error, warn, info, debug, or trace");
     }
+
     if slots == 0 || !slots.is_power_of_two() {
         bail!("kmsg slots must be a nonzero power of two");
     }
     let total = slots
         .checked_mul(32 + payload)
         .context("kmsg buffer size overflow")?;
+
     if payload == 0 {
         bail!("kmsg payload must be nonzero");
     }

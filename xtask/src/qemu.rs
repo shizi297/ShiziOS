@@ -32,6 +32,7 @@ pub(crate) fn run<M: ToolScope>(args: &RunArgs, iso: &Path) -> Result<()> {
         if std::env::consts::ARCH != arch {
             bail!("--kvm requires host architecture to match target architecture ({arch})");
         }
+
         if !Path::new("/dev/kvm").exists() {
             bail!("--kvm requested but /dev/kvm is not available");
         }
@@ -48,7 +49,14 @@ pub(crate) fn run<M: ToolScope>(args: &RunArgs, iso: &Path) -> Result<()> {
 
     let qemu_program = expand_template(&qemu.binary, &arch);
     let mut command = qemu_tool::<M>(&qemu.binary, &arch);
-    command.args(["-machine", &qemu.machine, "-smp", &args.smp, "-m", &args.mem]);
+    command.args([
+        "-machine",
+        &qemu.machine,
+        "-smp",
+        &args.smp,
+        "-m",
+        &args.mem,
+    ]);
 
     if let Some(cpu) = &qemu.cpu {
         command.args(["-cpu", cpu]);
@@ -64,8 +72,13 @@ pub(crate) fn run<M: ToolScope>(args: &RunArgs, iso: &Path) -> Result<()> {
     let vars_dir = root.join("build/qemu");
     fs::create_dir_all(&vars_dir)?;
     let writable_vars = vars_dir.join("OVMF_VARS.fd");
-    fs::copy(&firmware_vars, &writable_vars)
-        .with_context(|| format!("copy {} to {}", firmware_vars.display(), writable_vars.display()))?;
+    fs::copy(&firmware_vars, &writable_vars).with_context(|| {
+        format!(
+            "copy {} to {}",
+            firmware_vars.display(),
+            writable_vars.display()
+        )
+    })?;
     command.arg("-drive").arg(format!(
         "if=pflash,format=raw,readonly=on,file={}",
         firmware_code.display()
@@ -95,6 +108,7 @@ pub(crate) fn run<M: ToolScope>(args: &RunArgs, iso: &Path) -> Result<()> {
     let status = command
         .status()
         .with_context(|| format!("failed to run {}", qemu_program))?;
+
     if !status.success() {
         bail!("qemu exited with {status}");
     }

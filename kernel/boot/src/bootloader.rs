@@ -262,6 +262,7 @@ static AP_ENTRY: AtomicPtr<()> = AtomicPtr::new(core::ptr::null_mut());
 unsafe extern "C" fn ap_trampoline(info: &limine::mp::MpInfo) -> ! {
     let raw = AP_ENTRY.load(Ordering::Acquire);
     let entry: ApEntry = unsafe { core::mem::transmute(raw) };
+
     unsafe { entry(info.extra_argument()) }
 }
 
@@ -282,6 +283,7 @@ impl MpHooks for LimineMp {
 
 fn firmware_type(value: u64) -> FirmwareType {
     use limine::firmware::*;
+
     match value {
         FIRMWARE_TYPE_X86BIOS => FirmwareType::X86Bios,
         FIRMWARE_TYPE_EFI32 => FirmwareType::Efi32,

@@ -123,8 +123,10 @@ mod tests {
     #[test]
     fn set_and_get() {
         let cell = OnceLock::new();
+
         assert!(cell.set(42).is_ok());
         assert_eq!(cell.get(), Some(&42));
+
         assert!(cell.set(1).is_err());
         assert_eq!(cell.get(), Some(&42));
     }
@@ -133,6 +135,7 @@ mod tests {
     fn get_or_init_concurrent() {
         let cell = Arc::new(OnceLock::new());
         let mut handles = std::vec::Vec::new();
+
         for _ in 0..8 {
             let cell = cell.clone();
             handles.push(thread::spawn(move || {
@@ -141,6 +144,7 @@ mod tests {
                 }
             }));
         }
+
         for handle in handles {
             handle.join().unwrap();
         }
@@ -161,6 +165,7 @@ mod tests {
             let cell = OnceLock::new();
             assert!(cell.set(Guard).is_ok());
         }
+
         assert!(DROPPED.load(Ordering::SeqCst));
     }
 

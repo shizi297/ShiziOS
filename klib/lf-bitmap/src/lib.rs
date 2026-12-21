@@ -59,6 +59,7 @@ impl<K: Kind> Init for K {
         }
 
         let start = full + usize::from(rem != 0);
+
         for word in &mut words[start..] {
             *word = 0;
         }
@@ -75,6 +76,7 @@ impl Init for Keep {
         }
 
         let start = full + usize::from(rem != 0);
+
         for word in &mut words[start..] {
             *word = 0;
         }
@@ -149,6 +151,7 @@ impl ScanState {
             if self.candidates != 0 {
                 let off = self.candidates.trailing_zeros() as usize;
                 self.candidates &= self.candidates - 1;
+
                 return Some((self.base + off, self.base / 64, 1u64 << off));
             }
 
@@ -176,6 +179,7 @@ impl<'a> Bitmap<'a> {
     /// bits 超过容量时返回 None
     pub fn init<K: Init>(words: &'a mut [u64], bits: usize) -> Option<Self> {
         let capacity = words.len().checked_mul(64)?;
+
         if bits > capacity {
             return None;
         }
@@ -218,6 +222,7 @@ impl<'a> Bitmap<'a> {
 
         let word = &mut self.words[i / 64];
         let mask = 1u64 << (i % 64);
+
         if value {
             *word |= mask;
         } else {
@@ -286,6 +291,7 @@ impl<'a> Bits<'a> {
     /// 把整个区间写成 value
     pub fn fill(self, value: bool) {
         let Self { words, from, to } = self;
+
         if from >= to {
             return;
         }
@@ -296,6 +302,7 @@ impl<'a> Bits<'a> {
         if start_word == end_word {
             let mask = low_mask(to - from) << (from % 64);
             write_bits(&mut words[start_word], mask, value);
+
             return;
         }
 
@@ -321,6 +328,7 @@ impl<'a> Bits<'a> {
 
         if start_word == end_word {
             let mask = low_mask(self.to - self.from) << (self.from % 64);
+
             return (self.words[start_word] & mask).count_ones() as usize;
         }
 
@@ -376,6 +384,7 @@ mod tests {
     fn init_one_clears_padding() {
         let mut words = zeros(2);
         let bm = Bitmap::init::<One>(&mut words, 70).unwrap();
+
         assert_eq!(bm.count_ones(), 70);
         assert_eq!(bm.as_words()[1] & !low_mask(6), 0);
         assert_eq!(bm.as_words()[1], low_mask(6));
@@ -385,6 +394,7 @@ mod tests {
     fn init_keep_clears_tail() {
         let mut words = vec![u64::MAX; 2];
         let bm = Bitmap::init::<Keep>(&mut words, 70).unwrap();
+
         assert_eq!(bm.as_words()[0], u64::MAX);
         assert_eq!(bm.as_words()[1], low_mask(6));
     }
@@ -393,6 +403,7 @@ mod tests {
     fn get_set_bounds() {
         let mut words = zeros(2);
         let mut bm = Bitmap::init::<Zero>(&mut words, 70).unwrap();
+
         assert_eq!(bm.get(0), Some(false));
         assert_eq!(bm.get(70), None);
         assert!(bm.set(69, true).is_some());
@@ -404,9 +415,11 @@ mod tests {
     fn range_fill_and_count() {
         let mut words = zeros(3);
         let mut bm = Bitmap::init::<Zero>(&mut words, 130).unwrap();
+
         bm.range(10, 20).unwrap().fill(true);
         bm.range(60, 70).unwrap().fill(true);
         bm.range(120, 130).unwrap().fill(true);
+
         assert_eq!(bm.range(10, 20).unwrap().count_ones(), 10);
         assert_eq!(bm.count_ones(), 30);
         assert!(bm.range(0, 131).is_none());
@@ -416,6 +429,7 @@ mod tests {
     fn scan_from_offset() {
         let mut words = zeros(2);
         let mut bm = Bitmap::init::<Zero>(&mut words, 70).unwrap();
+
         assert!(bm.set(5, true).is_some());
         assert!(bm.set(64, true).is_some());
         assert_eq!(bm.scan::<Zero>(6).next(), Some(6));
@@ -427,13 +441,20 @@ mod tests {
     fn scan_mut_collect_markers() {
         let mut words = zeros(2);
         let mut bm = Bitmap::init::<Zero>(&mut words, 70).unwrap();
+
         assert!(bm.set(1, true).is_some());
         let marks: Vec<_> = bm.scan_mut::<Zero>(0).take(3).collect();
-        assert_eq!(marks.iter().map(|(p, _)| *p).collect::<Vec<_>>(), vec![0, 2, 3]);
+
+        assert_eq!(
+            marks.iter().map(|(p, _)| *p).collect::<Vec<_>>(),
+            vec![0, 2, 3]
+        );
         assert!(!marks[0].1.get());
+
         for (_, mark) in &marks {
             mark.set(true);
         }
+
         assert!(marks[0].1.get());
         assert_eq!(bm.count_ones(), 4);
     }
@@ -442,6 +463,7 @@ mod tests {
     fn init_zero_clears_tail() {
         let mut words = vec![u64::MAX; 3];
         let bm = Bitmap::init::<Zero>(&mut words, 130).unwrap();
+
         assert_eq!(bm.count_ones(), 0);
         assert!(bm.as_words().iter().all(|&w| w == 0));
     }
@@ -451,9 +473,11 @@ mod tests {
         let words = [0b1010u64, 0b1];
         let mut state = ScanState::new(0);
         let mut out = Vec::new();
+
         while let Some((pos, _, _)) = state.next(128, 0, true, |i| words[i]) {
             out.push(pos);
         }
+
         assert_eq!(out, vec![1, 3, 64]);
     }
 }

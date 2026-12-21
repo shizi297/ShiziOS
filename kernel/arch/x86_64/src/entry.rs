@@ -26,7 +26,6 @@ pub struct GeneralRegs {
     pub r15: u64,
 }
 
-
 /// CPU 压入的硬件帧
 #[repr(C)]
 pub struct HardwareFrame {
@@ -37,7 +36,6 @@ pub struct HardwareFrame {
     pub ss: u64,
 }
 
-
 /// 中断、异常、系统调用和信号处理时保存的完整上下文
 #[repr(C)]
 pub struct PtRegs {
@@ -46,7 +44,6 @@ pub struct PtRegs {
     pub error: u64,
     pub hw: HardwareFrame,
 }
-
 
 const OFF_REGS: usize = offset_of!(PtRegs, regs);
 const REGS_SIZE: usize = OFF_REGS + size_of::<GeneralRegs>();
@@ -80,7 +77,6 @@ const ERROR_CODE_BITMAP: u64 = (1 << 8)
     | (1 << 21)
     | (1 << 29)
     | (1 << 30);
-
 
 // 每个 vector 的入口相对表起点的偏移
 // init 用表基址 + 偏移得到绝对入口地址

@@ -61,10 +61,12 @@ struct WarningBody<'a> {
 impl fmt::Display for WarningBody<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.prefix)?;
+
         match self.message {
             Some(message) => fmt::write(f, message)?,
             None => f.write_str(self.default_message)?,
         }
+
         if let Some(kaomoji) = self.kaomoji {
             f.write_str(" ")?;
             f.write_str(kaomoji)?;
@@ -78,6 +80,7 @@ fn emit_raw(level: Level, args: fmt::Arguments<'_>) {
     kmsg::push(level, None, args, None);
 
     let backend = BACKEND.lock();
+
     if let Some(backend) = *backend {
         let mut writer = Writer { backend };
         let _ = fmt::write(&mut writer, args);
@@ -101,12 +104,15 @@ fn emit(level: Level, args: fmt::Arguments<'_>, kaomoji: Option<&'static str>) {
     kmsg::push(level, prefix, args, kaomoji);
 
     let backend = BACKEND.lock();
+
     if let Some(backend) = *backend {
         let mut writer = Writer { backend };
+
         if let Some(prefix) = prefix {
             let _ = writer.write_str(prefix);
         }
         let _ = fmt::write(&mut writer, args);
+
         if let Some(kaomoji) = kaomoji {
             let _ = writer.write_str(" ");
             let _ = writer.write_str(kaomoji);
@@ -294,6 +300,7 @@ macro_rules! trace {
 pub(crate) fn panic_write_str(text: &str) {
     // SAFETY: panic 路径由 SMP 状态变量明确选中，允许直接绕过控制台锁
     let backend = unsafe { BACKEND.get_unchecked() };
+
     if let Some(backend) = *backend {
         let mut writer = Writer { backend };
         let _ = writer.write_str(text);
@@ -303,6 +310,7 @@ pub(crate) fn panic_write_str(text: &str) {
 pub(crate) fn panic_print(args: fmt::Arguments<'_>) {
     // SAFETY: panic 路径由 SMP 状态变量明确选中，允许直接绕过控制台锁
     let backend = unsafe { BACKEND.get_unchecked() };
+
     if let Some(backend) = *backend {
         let mut writer = Writer { backend };
         let _ = fmt::write(&mut writer, args);

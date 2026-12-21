@@ -43,6 +43,7 @@ impl Progress {
 
     fn advance(&mut self, bytes: u64) {
         self.done += bytes;
+
         if !self.enabled {
             return;
         }
@@ -50,8 +51,10 @@ impl Progress {
             .total
             .map(|total| self.done.saturating_mul(100) / total.max(1))
             .unwrap_or(0);
+
         if percent != self.last_percent || self.total.is_none() {
             self.last_percent = percent;
+
             match self.total {
                 Some(total) => eprint!(
                     "\r  {} [{}] {:.1}/{} MiB",
@@ -79,6 +82,7 @@ impl Progress {
 
 fn format_size(bytes: u64) -> String {
     let mib = bytes as f64 / (1024.0 * 1024.0);
+
     if mib >= 1.0 {
         format!("{mib:.1} MiB")
     } else {
@@ -139,13 +143,14 @@ impl Downloader {
             .and_then(|value| value.parse::<u64>().ok());
         let mut reader = response.into_body().into_reader();
         let partial = dest.with_extension("part");
-        let mut file = fs::File::create(&partial)
-            .with_context(|| format!("create {}", partial.display()))?;
+        let mut file =
+            fs::File::create(&partial).with_context(|| format!("create {}", partial.display()))?;
         let mut progress = Progress::new(label, total);
         let mut buffer = [0u8; 64 * 1024];
         let download_result = (|| -> Result<()> {
             loop {
                 let read = reader.read(&mut buffer)?;
+
                 if read == 0 {
                     break;
                 }
@@ -156,8 +161,10 @@ impl Downloader {
             Ok(())
         })();
         progress.finish();
+
         if let Err(err) = download_result {
             let _ = fs::remove_file(&partial);
+
             return Err(err);
         }
         fs::rename(&partial, dest)
@@ -170,8 +177,10 @@ pub(crate) fn sha256_file(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
+
     loop {
         let read = file.read(&mut buffer)?;
+
         if read == 0 {
             break;
         }
@@ -194,14 +203,17 @@ pub(crate) fn update(
         Some(UpdateTarget::Ovmf) => update_ovmf(root, &options),
         None => {
             let mut failed = false;
+
             if let Err(err) = update_limine(root, &options) {
                 eprintln!("error: {err:#}");
                 failed = true;
             }
+
             if let Err(err) = update_ovmf(root, &options) {
                 eprintln!("error: {err:#}");
                 failed = true;
             }
+
             if failed {
                 bail!("some resources failed to update");
             }
@@ -256,8 +268,10 @@ fn update_limine(root: &Path, options: &UpdateOptions) -> Result<()> {
         && bootx64.is_file();
 
     println!("  Checking cache...");
+
     if cached && !options.force {
         println!("  Hit limine {tag} (up to date)");
+
         return Ok(());
     }
 
@@ -272,6 +286,7 @@ fn update_limine(root: &Path, options: &UpdateOptions) -> Result<()> {
 
     println!("  Verifying limine...");
     let actual = sha256_file(&zip_tmp)?;
+
     if actual != digest {
         let _ = fs::remove_file(&zip_tmp);
         bail!("limine checksum mismatch: expected {digest}, got {actual}");
@@ -280,11 +295,9 @@ fn update_limine(root: &Path, options: &UpdateOptions) -> Result<()> {
     println!("  Unpacking limine...");
     extract_zip_member(&zip_tmp, "limine-uefi-cd.bin", &cd_tmp)?;
     extract_zip_member(&zip_tmp, "BOOTX64.EFI", &bootx64_tmp)?;
-    fs::rename(&zip_tmp, &zip_path)
-        .with_context(|| format!("rename {}", zip_path.display()))?;
+    fs::rename(&zip_tmp, &zip_path).with_context(|| format!("rename {}", zip_path.display()))?;
     fs::rename(&cd_tmp, &cd_bin).with_context(|| format!("rename {}", cd_bin.display()))?;
-    fs::rename(&bootx64_tmp, &bootx64)
-        .with_context(|| format!("rename {}", bootx64.display()))?;
+    fs::rename(&bootx64_tmp, &bootx64).with_context(|| format!("rename {}", bootx64.display()))?;
     fs::write(&tag_path, &tag)?;
     fs::write(&sha_path, &digest)?;
     println!("  Installed limine -> {}", cache.display());
@@ -294,11 +307,15 @@ fn update_limine(root: &Path, options: &UpdateOptions) -> Result<()> {
 fn extract_zip_member(zip_path: &Path, wanted: &str, dest: &Path) -> Result<()> {
     let file = fs::File::open(zip_path).with_context(|| format!("open {}", zip_path.display()))?;
     let mut archive = zip::ZipArchive::new(file).context("invalid Limine zip archive")?;
+
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
+
         if entry.name().ends_with(wanted) {
-            let mut out = fs::File::create(dest).with_context(|| format!("create {}", dest.display()))?;
+            let mut out =
+                fs::File::create(dest).with_context(|| format!("create {}", dest.display()))?;
             io::copy(&mut entry, &mut out)?;
+
             return Ok(());
         }
     }
@@ -319,16 +336,15 @@ fn update_ovmf(root: &Path, options: &UpdateOptions) -> Result<()> {
         && vars.is_file();
 
     println!("  Checking cache...");
+
     if cached && !options.force {
         println!("  Hit ovmf {} (up to date)", source.tag);
+
         return Ok(());
     }
 
     let downloader = Downloader::new(options);
-    let url = format!(
-        "{OVMF_RELEASE_BASE}/{0}/{0}-bin.tar.xz",
-        source.tag
-    );
+    let url = format!("{OVMF_RELEASE_BASE}/{0}/{0}-bin.tar.xz", source.tag);
     println!("  Get ovmf {}", source.tag);
     let archive = cache_path(root, "ovmf.tar.xz.new");
     let _ = fs::remove_file(&archive);
@@ -337,9 +353,13 @@ fn update_ovmf(root: &Path, options: &UpdateOptions) -> Result<()> {
 
     println!("  Verifying ovmf...");
     let actual = sha256_file(&archive)?;
+
     if actual != source.sha256 {
         let _ = fs::remove_file(&archive);
-        bail!("ovmf checksum mismatch: expected {}, got {actual}", source.sha256);
+        bail!(
+            "ovmf checksum mismatch: expected {}, got {actual}",
+            source.sha256
+        );
     }
 
     println!("  Unpacking ovmf...");
@@ -372,14 +392,17 @@ fn extract_tar_xz(archive: &Path, dest: &Path) -> Result<()> {
     lzma_rs::xz_decompress(&mut Cursor::new(data), &mut decompressed)
         .context("decompress OVMF archive")?;
     let mut archive = tar::Archive::new(Cursor::new(decompressed));
+
     for entry in archive.entries().context("read OVMF tar entries")? {
         let mut entry = entry.context("read OVMF tar entry")?;
         let entry_path = entry.path().context("read OVMF entry path")?.into_owned();
         let relative: PathBuf = entry_path.components().skip(1).collect();
+
         if relative.as_os_str().is_empty() {
             continue;
         }
         let target = dest.join(relative);
+
         if let Some(parent) = target.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -407,6 +430,7 @@ pub(crate) fn limine_files(root: &Path) -> Result<LimineFiles> {
         if !cd_bin.is_file() {
             extract_zip_atomic(&zip, "limine-uefi-cd.bin", &cd_bin)?;
         }
+
         if !bootx64.is_file() {
             extract_zip_atomic(&zip, "BOOTX64.EFI", &bootx64)?;
         }
@@ -422,6 +446,7 @@ pub(crate) fn ovmf_files(root: &Path) -> Result<(PathBuf, PathBuf)> {
     let cache = cache_path(root, "ovmf");
     let code = cache.join("x64").join("code.fd");
     let vars = cache.join("x64").join("vars.fd");
+
     if !code.is_file() || !vars.is_file() {
         bail!("OVMF cache missing; run `cargo xtask update ovmf` first");
     }

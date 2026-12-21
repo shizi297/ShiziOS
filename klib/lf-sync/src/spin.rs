@@ -101,10 +101,12 @@ mod tests {
     #[test]
     fn lock_and_unlock() {
         let lock = SpinLock::new(1);
+
         {
             let mut guard = lock.lock();
             *guard += 1;
         }
+
         assert_eq!(*lock.lock(), 2);
     }
 
@@ -112,15 +114,20 @@ mod tests {
     fn try_lock_reports_contention() {
         let lock = SpinLock::new(0);
         let guard = lock.lock();
+
         assert!(lock.try_lock().is_none());
+
         drop(guard);
+
         assert!(lock.try_lock().is_some());
     }
 
     #[test]
     fn const_init_in_static() {
         static LOCK: SpinLock<u32> = SpinLock::new(0);
+
         *LOCK.lock() = 1;
+
         assert_eq!(*LOCK.lock(), 1);
     }
 
@@ -128,6 +135,7 @@ mod tests {
     fn concurrent_increment() {
         let lock = Arc::new(SpinLock::new(0usize));
         let mut handles = std::vec::Vec::new();
+
         for _ in 0..4 {
             let lock = lock.clone();
             handles.push(thread::spawn(move || {
@@ -136,9 +144,11 @@ mod tests {
                 }
             }));
         }
+
         for handle in handles {
             handle.join().unwrap();
         }
+
         assert_eq!(*lock.lock(), 4000);
     }
 }

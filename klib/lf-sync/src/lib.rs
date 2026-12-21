@@ -3,8 +3,8 @@
 mod irq;
 mod spin;
 
-pub use irq::{IrqGuard, SpinLockIrq, SpinLockIrqGuard};
 pub use arch::OnceLock;
+pub use irq::{IrqGuard, SpinLockIrq, SpinLockIrqGuard};
 pub use spin::{SpinLock, SpinLockGuard};
 
 #[cfg(test)]

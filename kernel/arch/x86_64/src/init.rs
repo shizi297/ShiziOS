@@ -1,17 +1,17 @@
+use arch_api::OnceLock;
 use arch_api::{CpuSummary, HypervisorKind};
+use core::mem::{offset_of, size_of};
 use raw_cpuid::{CpuId, Hypervisor};
 use x86_64::registers::control::{Cr0, Cr0Flags, Cr4, Cr4Flags};
 use x86_64::registers::xcontrol::{XCr0, XCr0Flags};
-use core::mem::{offset_of, size_of};
-use arch_api::OnceLock;
 
+use x86_64::VirtAddr;
 use x86_64::instructions::interrupts;
-use x86_64::instructions::segmentation::{Segment, CS, SS};
+use x86_64::instructions::segmentation::{CS, SS, Segment};
 use x86_64::instructions::tables::load_tss;
 use x86_64::structures::gdt::{Descriptor, GlobalDescriptorTable, SegmentSelector};
 use x86_64::structures::idt::{Entry, HandlerFunc, InterruptDescriptorTable};
 use x86_64::structures::tss::TaskStateSegment;
-use x86_64::VirtAddr;
 
 use crate::entry;
 
@@ -34,17 +34,19 @@ pub fn init() -> Option<CpuSummary> {
         return None;
     }
 
-    let hypervisor = cpuid.get_hypervisor_info().map(|info| match info.identify() {
-        Hypervisor::Xen => HypervisorKind::Xen,
-        Hypervisor::VMware => HypervisorKind::Vmware,
-        Hypervisor::HyperV => HypervisorKind::HyperV,
-        Hypervisor::KVM => HypervisorKind::Kvm,
-        Hypervisor::QEMU => HypervisorKind::Qemu,
-        Hypervisor::Bhyve => HypervisorKind::Bhyve,
-        Hypervisor::QNX => HypervisorKind::Qnx,
-        Hypervisor::ACRN => HypervisorKind::Acrn,
-        Hypervisor::Unknown(_, _, _) => HypervisorKind::Other,
-    });
+    let hypervisor = cpuid
+        .get_hypervisor_info()
+        .map(|info| match info.identify() {
+            Hypervisor::Xen => HypervisorKind::Xen,
+            Hypervisor::VMware => HypervisorKind::Vmware,
+            Hypervisor::HyperV => HypervisorKind::HyperV,
+            Hypervisor::KVM => HypervisorKind::Kvm,
+            Hypervisor::QEMU => HypervisorKind::Qemu,
+            Hypervisor::Bhyve => HypervisorKind::Bhyve,
+            Hypervisor::QNX => HypervisorKind::Qnx,
+            Hypervisor::ACRN => HypervisorKind::Acrn,
+            Hypervisor::Unknown(_, _, _) => HypervisorKind::Other,
+        });
     let kvm = matches!(hypervisor, Some(HypervisorKind::Kvm));
 
     let mut cr0 = Cr0::read();
@@ -196,8 +198,6 @@ fn load_idt() {
 }
 
 // SAFETY: IDT 布局由 x86_64 库固定，断言已检查
-unsafe fn idt_entries(
-    idt: &mut InterruptDescriptorTable,
-) -> &mut [Entry<HandlerFunc>; 256] {
+unsafe fn idt_entries(idt: &mut InterruptDescriptorTable) -> &mut [Entry<HandlerFunc>; 256] {
     unsafe { &mut *(idt as *mut InterruptDescriptorTable as *mut [Entry<HandlerFunc>; 256]) }
 }

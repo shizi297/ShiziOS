@@ -7,9 +7,9 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 mod config;
 #[macro_use]
 mod deps;
+mod build;
 mod download;
 mod iso;
-mod build;
 mod qemu;
 
 use deps::{ConfigScope, MakeScope, RunScope};
@@ -131,7 +131,12 @@ struct UpdateArgs {
     )]
     proxy: Option<String>,
     /// Network timeout in seconds
-    #[arg(long, value_name = "SECONDS", require_equals = true, default_value_t = 300)]
+    #[arg(
+        long,
+        value_name = "SECONDS",
+        require_equals = true,
+        default_value_t = 300
+    )]
     timeout: u64,
     /// Force download and replace the cache
     #[arg(long)]
@@ -147,6 +152,7 @@ fn main() {
 
 fn run() -> Result<()> {
     let cli = Cli::parse();
+
     match cli.command {
         CliCommand::Make(args) => match args.target {
             MakeTarget::Kernel => {

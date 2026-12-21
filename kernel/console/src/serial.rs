@@ -38,11 +38,7 @@ impl SerialBackend {
     /// # Safety
     ///
     /// `base` 必须是已经映射好的 NS16550 MMIO 虚拟地址
-    pub unsafe fn new_mmio(
-        base: usize,
-        width: usize,
-        clock: u32,
-    ) -> &'static dyn ConsoleBackend {
+    pub unsafe fn new_mmio(base: usize, width: usize, clock: u32) -> &'static dyn ConsoleBackend {
         let base = NonNull::new(base as *mut u8).expect("MMIO base is null");
         let mut uart = Ns16550::new_mmio(base, clock, width);
         uart.open();
@@ -63,6 +59,7 @@ impl ConsoleBackend for SerialBackend {
         };
 
         let mut buf = [0u8; 4];
+
         for byte in ch.encode_utf8(&mut buf).bytes() {
             match uart {
                 Uart::Port(uart) => uart.write_byte(byte),

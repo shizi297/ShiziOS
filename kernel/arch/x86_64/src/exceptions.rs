@@ -3,8 +3,8 @@ use core::sync::atomic::{AtomicPtr, Ordering};
 use arch_api::{AddressFault, AddressFaultHandler};
 
 use crate::extable::find_fixup;
-use x86_64::registers::control::Cr2;
 use arch_api::VirtAddr;
+use x86_64::registers::control::Cr2;
 
 use crate::entry::PtRegs;
 
@@ -54,6 +54,7 @@ impl AddressFaultSlot {
 
     fn get(&self) -> Option<AddressFaultHandler> {
         let ptr = self.0.load(Ordering::Acquire);
+
         if ptr.is_null() {
             None
         } else {
@@ -91,11 +92,13 @@ pub extern "C" fn exception_dispatch(regs: *mut PtRegs) {
         if error & PF_USER == 0 {
             if let Some(fixup) = find_fixup(regs.hw.rip as usize) {
                 regs.hw.rip = fixup as u64;
+
                 return;
             }
         }
 
         let user = error & PF_USER != 0;
+
         if let Some(handler) = ADDRESS_FAULT_HANDLER.get() {
             let info = AddressFault {
                 addr: VirtAddr::new(addr as usize),
@@ -103,6 +106,7 @@ pub extern "C" fn exception_dispatch(regs: *mut PtRegs) {
                 error,
                 user,
             };
+
             if handler(info) {
                 return;
             }

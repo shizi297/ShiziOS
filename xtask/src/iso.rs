@@ -23,11 +23,13 @@ fn limine_conf_path() -> PathBuf {
 fn hash_files(paths: &[&Path]) -> Result<String> {
     let mut hasher = Sha256::new();
     let mut buffer = [0u8; 64 * 1024];
+
     for path in paths {
-        let mut file =
-            fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+        let mut file = fs::File::open(path).with_context(|| format!("open {}", path.display()))?;
+
         loop {
             let read = file.read(&mut buffer)?;
+
             if read == 0 {
                 break;
             }
@@ -46,6 +48,7 @@ struct CacheData {
 fn read_cache(path: &Path) -> Option<CacheData> {
     let text = fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
+
     if lines.next()? != CACHE_HEADER || lines.next()? != CACHE_VERSION {
         return None;
     }
@@ -53,11 +56,13 @@ fn read_cache(path: &Path) -> Option<CacheData> {
     let mut kernel = None;
     let mut limine = None;
     let mut limine_conf = None;
+
     for line in lines {
         let Some((key, value)) = line.split_once(':') else {
             continue;
         };
         let value = value.trim().to_string();
+
         match key.trim() {
             "kernel" => kernel = Some(value),
             "limine" => limine = Some(value),
@@ -85,6 +90,7 @@ fn write_cache(path: &Path, data: &CacheData) -> Result<()> {
         ),
     )
     .with_context(|| format!("write {}", temp.display()))?;
+
     if path.exists() {
         fs::remove_file(path).with_context(|| format!("remove {}", path.display()))?;
     }
@@ -113,12 +119,14 @@ pub(crate) fn build<M: ToolScope>(
                 && iso.is_file()
             {
                 println!("iso: {} (cached)", iso.display());
+
                 return Ok(iso);
             }
         }
     }
 
     let image = root.join("build/image");
+
     if image.exists() {
         fs::remove_dir_all(&image).with_context(|| format!("remove {}", image.display()))?;
     }
@@ -151,6 +159,7 @@ pub(crate) fn build<M: ToolScope>(
         .arg(&iso)
         .status()
         .context("failed to run xorriso (is it installed?)")?;
+
     if !status.success() {
         bail!("xorriso failed: {status}");
     }

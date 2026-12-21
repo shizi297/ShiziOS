@@ -77,6 +77,7 @@ impl<T, I: IrqSave> SpinLockIrq<T, I> {
 
     pub fn try_lock(&self) -> Option<SpinLockIrqGuard<'_, T, I>> {
         let irq = IrqGuard::<I>::new();
+
         match self.lock.try_lock() {
             Some(lock) => Some(SpinLockIrqGuard {
                 lock: Some(lock),
@@ -151,16 +152,19 @@ mod tests {
     fn guard_disables_and_restores_irq() {
         let _test = TEST_LOCK.lock().unwrap();
         assert!(IRQ_ENABLED.load(Ordering::SeqCst));
+
         {
             let _guard = IrqGuard::<FakeIrq>::new();
             assert!(!IRQ_ENABLED.load(Ordering::SeqCst));
         }
+
         assert!(IRQ_ENABLED.load(Ordering::SeqCst));
     }
 
     #[test]
     fn nested_guards_restore_in_order() {
         let _test = TEST_LOCK.lock().unwrap();
+
         {
             let _outer = IrqGuard::<FakeIrq>::new();
             {
@@ -169,6 +173,7 @@ mod tests {
             }
             assert!(!IRQ_ENABLED.load(Ordering::SeqCst));
         }
+
         assert!(IRQ_ENABLED.load(Ordering::SeqCst));
     }
 
@@ -176,10 +181,12 @@ mod tests {
     fn lock_irq_restores_after_unlock() {
         let _test = TEST_LOCK.lock().unwrap();
         static LOCK: SpinLockIrq<usize, FakeIrq> = SpinLockIrq::new(0);
+
         {
             let mut guard = LOCK.lock();
             *guard += 1;
         }
+
         assert!(IRQ_ENABLED.load(Ordering::SeqCst));
         assert_eq!(*LOCK.lock(), 1);
     }
@@ -188,6 +195,7 @@ mod tests {
     fn concurrent_increment_with_irq() {
         let lock = Arc::new(SpinLockIrq::<usize, NoopIrq>::new(0));
         let mut handles = std::vec::Vec::new();
+
         for _ in 0..4 {
             let lock = lock.clone();
             handles.push(thread::spawn(move || {
@@ -196,9 +204,11 @@ mod tests {
                 }
             }));
         }
+
         for handle in handles {
             handle.join().unwrap();
         }
+
         assert_eq!(*lock.lock(), 4000);
     }
 
@@ -207,8 +217,11 @@ mod tests {
         let _test = TEST_LOCK.lock().unwrap();
         static LOCK: SpinLockIrq<u32, FakeIrq> = SpinLockIrq::new(0);
         let guard = LOCK.lock();
+
         assert!(LOCK.try_lock().is_none());
+
         drop(guard);
+
         assert!(LOCK.try_lock().is_some());
     }
 
@@ -231,6 +244,7 @@ mod tests {
         {
             let _guard = IrqGuard::<CountingIrq>::new();
         }
+
         assert_eq!(COUNT.load(Ordering::SeqCst), 1);
     }
 }

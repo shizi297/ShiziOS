@@ -68,6 +68,7 @@ impl fmt::Write for SlotWriter<'_> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         let remaining = self.data.len().saturating_sub(*self.len);
         let take = core::cmp::min(remaining, text.len());
+
         if take < text.len() {
             *self.truncated = true;
         }
@@ -77,7 +78,12 @@ impl fmt::Write for SlotWriter<'_> {
     }
 }
 
-pub(crate) fn push(level: Level, prefix: Option<&'static str>, args: fmt::Arguments<'_>, kaomoji: Option<&'static str>) {
+pub(crate) fn push(
+    level: Level,
+    prefix: Option<&'static str>,
+    args: fmt::Arguments<'_>,
+    kaomoji: Option<&'static str>,
+) {
     let mut writer = WRITER.lock();
     let seq = writer.next_seq;
     let slots = unsafe { &mut *SLOTS.slots.get() };
@@ -98,16 +104,19 @@ pub(crate) fn push(level: Level, prefix: Option<&'static str>, args: fmt::Argume
             len: &mut len,
             truncated: &mut truncated,
         };
+
         if let Some(prefix) = prefix {
             let _ = slot_writer.write_str(prefix);
         }
         let _ = fmt::write(&mut slot_writer, args);
+
         if let Some(kaomoji) = kaomoji {
             let _ = slot_writer.write_str(" ");
             let _ = slot_writer.write_str(kaomoji);
         }
     }
     slot.len = len as u32;
+
     if truncated {
         slot.flags |= 1;
     }

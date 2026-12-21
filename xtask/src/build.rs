@@ -31,16 +31,15 @@ pub(crate) fn boot<M: ToolScope>(force: bool) -> Result<PathBuf> {
     iso::build::<M>(&root, &kernel, &limine, force)
 }
 
-pub(crate) fn build_kernel<M: ToolScope>(
-    root: &Path,
-    config: &ArchConfig,
-) -> Result<PathBuf> {
+pub(crate) fn build_kernel<M: ToolScope>(root: &Path, config: &ArchConfig) -> Result<PathBuf> {
     let dir = root.join("kernel");
+
     if !dir.exists() {
         bail!("kernel workspace not found: {}", dir.display());
     }
 
     let linker = root.join(&config.linker);
+
     if !linker.is_file() {
         bail!("linker script not found: {}", linker.display());
     }
@@ -69,10 +68,12 @@ pub(crate) fn build_kernel<M: ToolScope>(
     }
 
     let mut binaries = Vec::new();
+
     for line in String::from_utf8_lossy(&output.stdout).lines() {
         let Ok(msg) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
         };
+
         if msg["reason"] != "compiler-artifact" {
             continue;
         }
@@ -80,9 +81,11 @@ pub(crate) fn build_kernel<M: ToolScope>(
             .as_array()
             .map(|kinds| kinds.iter().any(|kind| kind == "bin"))
             .unwrap_or(false);
+
         if !is_bin {
             continue;
         }
+
         if let Some(executable) = msg["executable"].as_str() {
             binaries.push(PathBuf::from(executable));
         }

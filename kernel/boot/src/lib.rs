@@ -71,6 +71,7 @@ impl MemoryMap {
 
 fn memory_region_kind(entry_type: u64) -> MemoryRegionKind {
     use limine::memmap::*;
+
     match entry_type {
         MEMMAP_USABLE => MemoryRegionKind::Usable,
         MEMMAP_RESERVED => MemoryRegionKind::Reserved,

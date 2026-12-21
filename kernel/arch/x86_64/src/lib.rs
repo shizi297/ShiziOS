@@ -3,9 +3,9 @@
 mod early_serial;
 #[cfg(target_arch = "x86_64")]
 mod entry;
-pub mod extable;
 #[cfg(target_arch = "x86_64")]
 mod exceptions;
+pub mod extable;
 mod init;
 mod irq;
 mod smp_irq;
