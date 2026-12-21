@@ -9,6 +9,8 @@ mod allocator;
 mod block;
 mod buddy;
 mod memory;
+mod page_allocator;
+mod slab;
 
 use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::UnsafeCell;
@@ -21,14 +23,16 @@ use lf_bitmap::{Bitmap, One};
 
 use block::BlockAllocator;
 
-use crate::memory::{PhysicalPageSource, Pfn, PAGE_SIZE, phys_to_virt, virt_to_phys};
+use crate::memory::{EarlyPageSource, PAGE_SIZE, Pfn, phys_to_virt, virt_to_phys};
 
 pub use allocator::{AllocFlags, Anon, File, GlobalAllocator, KernelAllocator, Mmio, Phys};
 
 /// 遍历引导信息内存映射，仅返回标记为 Usable 的可用物理内存区域，产出 (base, length)
 fn usable_regions() -> impl Iterator<Item = (PhysAddr, usize)> {
     let info = boot::info();
-    info.memory.map.iter()
+    info.memory
+        .map
+        .iter()
         .filter(|r| r.kind == MemoryRegionKind::Usable)
         .map(|r| (PhysAddr::new(r.base as usize), r.length as usize))
 }
@@ -55,8 +59,10 @@ fn all_ram_regions() -> impl Iterator<Item = (PhysAddr, usize)> {
 /// 返回所有物理内存区域的最高地址
 fn physical_address_limit() -> PhysAddr {
     let mut max = PhysAddr::new(0);
+
     for (base, length) in all_ram_regions() {
         let end = base + length;
+
         if end > max {
             max = end;
         }
@@ -70,6 +76,7 @@ fn usable_page_count() -> usize {
         .map(|(base, length)| {
             let start = base.align_up(PAGE_SIZE);
             let end = (base + length).align_down(PAGE_SIZE);
+
             if end <= start {
                 0
             } else {
@@ -85,13 +92,15 @@ fn init_bitmap(bm: &mut Bitmap<'static>) -> Option<()> {
     for (base, length) in usable_regions() {
         let start = base.align_up(PAGE_SIZE);
         let end = (base + length).align_down(PAGE_SIZE);
+
         if end <= start {
             continue;
         }
 
         let start_pfn = Pfn::from_phys(start)?;
         let end_pfn = Pfn::from_phys(end)?;
-        bm.range(start_pfn.as_usize(), end_pfn.as_usize())?.fill(false);
+        bm.range(start_pfn.as_usize(), end_pfn.as_usize())?
+            .fill(false);
     }
 
     // 位图自身位于 usable 区，需要重新标记为占用
@@ -101,7 +110,8 @@ fn init_bitmap(bm: &mut Bitmap<'static>) -> Option<()> {
     let bitmap_pages = bytes.div_ceil(PAGE_SIZE);
     let start_pfn = Pfn::from_phys(phys)?;
     let end_pfn = Pfn::new(start_pfn.as_usize() + bitmap_pages);
-    bm.range(start_pfn.as_usize(), end_pfn.as_usize())?.fill(true);
+    bm.range(start_pfn.as_usize(), end_pfn.as_usize())?
+        .fill(true);
 
     Some(())
 }
@@ -117,18 +127,19 @@ fn init_block_bitmap() -> Option<Bitmap<'static>> {
     for (base, length) in usable_regions() {
         let base_align = base.align_up(PAGE_SIZE);
         let end_align = (base + length).align_down(PAGE_SIZE);
+
         if base_align + page_bitmap_size <= end_align {
             // 位图通过 HHDM 直接访问
             let addr = phys_to_virt(base_align);
             let bitmap_words = page_bitmap_size.div_ceil(8);
 
             // SAFETY: 地址在 usable 区域，初始化后标记为占用
-            let bitmap: &'static mut [u64] = unsafe {
-                core::slice::from_raw_parts_mut(addr.as_mut_ptr::<u64>(), bitmap_words)
-            };
+            let bitmap: &'static mut [u64] =
+                unsafe { core::slice::from_raw_parts_mut(addr.as_mut_ptr::<u64>(), bitmap_words) };
 
             let mut bm = Bitmap::init::<One>(bitmap, page_count)?;
             init_bitmap(&mut bm)?;
+
             return Some(bm);
         }
     }
@@ -136,8 +147,8 @@ fn init_block_bitmap() -> Option<Bitmap<'static>> {
     None
 }
 
-/// 把 BlockAllocator 适配成标准 Allocator
-fn early_allocator(block: BlockAllocator) -> impl PhysicalPageSource {
+/// 把 BlockAllocator 适配成早期页来源
+fn early_allocator(block: BlockAllocator) -> impl EarlyPageSource {
     struct Adapter {
         block: UnsafeCell<BlockAllocator>,
     }
@@ -153,6 +164,7 @@ fn early_allocator(block: BlockAllocator) -> impl PhysicalPageSource {
             let virt = block.alloc(pages, layout.align()).ok_or(AllocError)?;
 
             let ptr = NonNull::new(virt.as_mut_ptr::<u8>()).ok_or(AllocError)?;
+
             Ok(NonNull::slice_from_raw_parts(ptr, layout.size()))
         }
 
@@ -162,11 +174,12 @@ fn early_allocator(block: BlockAllocator) -> impl PhysicalPageSource {
 
             // 用同一布局算回页数
             let pages = layout.size().max(1).div_ceil(PAGE_SIZE);
+
             block.free(VirtAddr::new(ptr.as_ptr() as usize), pages);
         }
     }
 
-    impl PhysicalPageSource for Adapter {
+    impl EarlyPageSource for Adapter {
         fn runs(&self) -> impl Iterator<Item = (Pfn, usize, bool)> {
             // SAFETY: Adapter 独占持有 BlockAllocator
             unsafe { (&*self.block.get()).runs() }
@@ -188,21 +201,22 @@ fn early_allocator(block: BlockAllocator) -> impl PhysicalPageSource {
     }
 }
 
-/// 把 Buddy 适配成标准 Allocator
+/// 把 Buddy 适配成页分配器
 fn buddy_allocator(buddy: buddy::Buddy) -> impl Allocator {
     struct Adapter {
         buddy: UnsafeCell<buddy::Buddy>,
     }
 
     impl Adapter {
-        /// 将分配布局转换为满足大小和对齐要求的 Buddy order
+        /// 将分配布局的大小转换为 Buddy order
         ///
         /// 超过最大 order 时返回 None
         fn layout_order(layout: Layout) -> Option<usize> {
             let pages = layout.size().max(1).div_ceil(PAGE_SIZE);
-            let align_pages = layout.align().max(PAGE_SIZE) / PAGE_SIZE;
-            let needed = pages.max(align_pages).checked_next_power_of_two()?;
+
+            let needed = pages.checked_next_power_of_two()?;
             let order = needed.trailing_zeros() as usize;
+
             (order <= buddy::MAX_ORDER).then_some(order)
         }
     }
@@ -211,11 +225,16 @@ fn buddy_allocator(buddy: buddy::Buddy) -> impl Allocator {
     unsafe impl Allocator for Adapter {
         fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
             let order = Self::layout_order(layout).ok_or(AllocError)?;
+            let align_pages = layout.align().max(PAGE_SIZE) / PAGE_SIZE;
+            let align_order = align_pages.trailing_zeros() as usize;
+
             // SAFETY: Adapter 独占持有 Buddy
             let buddy = unsafe { &mut *self.buddy.get() };
-            let pfn = buddy.alloc(order).ok_or(AllocError)?;
+            let pfn = buddy.alloc(order, align_order).ok_or(AllocError)?;
+
             let addr = phys_to_virt(pfn.to_phys());
             let ptr = NonNull::new(addr.as_mut_ptr::<u8>()).ok_or(AllocError)?;
+
             Ok(NonNull::slice_from_raw_parts(ptr, layout.size()))
         }
 
@@ -223,6 +242,7 @@ fn buddy_allocator(buddy: buddy::Buddy) -> impl Allocator {
             let order = Self::layout_order(layout).expect("invalid allocation layout");
             let virt = VirtAddr::new(ptr.as_ptr() as usize);
             let pfn = Pfn::from_phys(virt_to_phys(virt)).expect("unaligned allocation");
+
             // SAFETY: Adapter 独占持有 Buddy
             let buddy = unsafe { &mut *self.buddy.get() };
             buddy.free(pfn, order);
@@ -234,12 +254,13 @@ fn buddy_allocator(buddy: buddy::Buddy) -> impl Allocator {
     }
 }
 
-/// 把分配器对象放入自己分配的存储，并提升为 'static 引用
+/// 把分配器对象放入自己被分配的存储，并提升为 'static 引用
 fn promote<A: Allocator + 'static>(allocator: A) -> &'static dyn Allocator {
     let memory = match allocator.allocate(Layout::new::<A>()) {
         Ok(memory) => memory,
-        Err(_) => panic!("physical allocator storage allocation failed"),
+        Err(_) => panic!("page allocator storage allocation failed"),
     };
+
     let ptr = memory.as_ptr() as *mut u8 as *mut A;
 
     // SAFETY: 存储由该分配器自己分配为 Used 页，之后不会释放
@@ -247,6 +268,7 @@ fn promote<A: Allocator + 'static>(allocator: A) -> &'static dyn Allocator {
         ptr.write(allocator);
         &*ptr
     };
+
     allocator_ref
 }
 
@@ -264,26 +286,33 @@ pub fn init() -> Option<()> {
 
     let bm = init_block_bitmap()?;
     let bitmap_bytes = bm.as_words().len() * 8;
+
     console::info!("Memblock bitmap {} KiB", bitmap_bytes.div_ceil(1024));
 
     let block = BlockAllocator::new(bm);
+
     console::flavor!("Memblock's hard at work!"; ">𖥦<");
 
-    let allocator: &'static dyn Allocator = buddy::Buddy::new(early_allocator(block))
-        .map_or_else(
-            |early| {
-                console::warn!("Buddy initialization failed"; "Buddy's having a bad day...");
-                console::info!("selected physical allocator: early");
-                console::flavor!("[Early] Oh... me?"; "₌᳐⦁֊⦁₌᳐੭💬");
-                promote(early)
-            },
-            |buddy| {
-                console::info!("selected physical allocator: Buddy");
-                console::flavor!("[Buddy] Yayyy~!"; "˶ᗜᜊᗜ˶");
-                promote(buddy_allocator(buddy))
-            },
-        );
-    allocator::publish(allocator);
+    let allocator: &'static dyn Allocator = buddy::Buddy::new(early_allocator(block)).map_or_else(
+        |early| {
+            console::warn!("Buddy initialization failed"; "Buddy's having a bad day...");
+            console::info!("selected early allocator");
+            console::flavor!("[Early] Oh... me?"; "₌᳐⦁֊⦁₌᳐੭💬");
+            promote(early)
+        },
+        |buddy| {
+            console::info!("selected page allocator: Buddy");
+            console::flavor!("[Buddy] Yayyy~!"; "˶ᗜᜊᗜ˶");
+            promote(buddy_allocator(buddy))
+        },
+    );
+
+    page_allocator::publish(allocator);
+
+    console::info!("Slab classes: 16..2048 B");
+    console::flavor!("[Slab] Tiny boxes, all tidy!"; "⁃ ⩊ ⁃");
+
     console::flavor!("Memory manager's keeping house!"; "᳐˶ᵒ ᜊ ˂˶");
+
     Some(())
 }

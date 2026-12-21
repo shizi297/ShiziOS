@@ -58,6 +58,7 @@ mod tests {
     #[test]
     fn pfn_roundtrip() {
         let pfn = Pfn::new(3);
+
         assert_eq!(pfn.as_usize(), 3);
         assert_eq!(pfn.to_phys().as_usize(), 3 * PAGE_SIZE);
         assert_eq!(Pfn::from_phys(pfn.to_phys()), Some(pfn));
@@ -69,8 +70,8 @@ mod tests {
     }
 }
 
-/// 提供物理页范围和位图自身位置
-pub(crate) trait PhysicalPageSource: Allocator {
+/// 启动期页来源
+pub(crate) trait EarlyPageSource: Allocator {
     /// 返回连续物理页范围及其是否空闲
     fn runs(&self) -> impl Iterator<Item = (Pfn, usize, bool)>;
 

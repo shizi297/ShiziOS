@@ -20,9 +20,7 @@ fn kmain(info: BootInfo) -> ! {
         EarlySerialKind::Ns16550 => {
             if let Some(mmio) = EARLY_SERIAL.mmio() {
                 // SAFETY: 平台提供的 MMIO 基址已经映射
-                unsafe {
-                    console::SerialBackend::new_mmio(mmio.base, mmio.width, NS16550_CLOCK)
-                }
+                unsafe { console::SerialBackend::new_mmio(mmio.base, mmio.width, NS16550_CLOCK) }
             } else if let Some(port) = EARLY_SERIAL.port() {
                 console::SerialBackend::new_port(port, NS16550_CLOCK)
             } else {
@@ -50,6 +48,7 @@ fn kmain(info: BootInfo) -> ! {
 
     // CPU
     console::info!("CPU: {}", cpu.arch);
+
     match cpu.hypervisor {
         Some(hypervisor) => console::info!("hypervisor: {}", hypervisor),
         None => console::info!("hypervisor: none"),
@@ -65,16 +64,20 @@ fn kmain(info: BootInfo) -> ! {
     // 系统
     console::info!("modules: {}", info.modules.len());
     console::info!("cpus: {}", info.cpu.cpus.len());
+
     if let Some(mode) = info.cpu.paging_mode {
         console::info!("paging mode: {:?}", mode);
     }
+
     if let Some(frequency) = info.cpu.tsc_frequency {
         console::info!("tsc frequency: {} Hz", frequency);
     }
     console::info!("framebuffers: {}", info.framebuffers.len());
+
     if let Some(rsdp) = info.acpi.rsdp {
         console::info!("rsdp: {:#x}", rsdp);
     }
+
     if !info.kernel.cmdline.is_empty() {
         console::info!("cmdline: {}", info.kernel.cmdline);
     }
@@ -90,6 +93,7 @@ fn kmain(info: BootInfo) -> ! {
 
     // 早期串口
     console::info!("early serial kind: {:?}", EARLY_SERIAL.kind());
+
     match EARLY_SERIAL.mmio() {
         Some(mmio) => console::info!(
             "early serial mmio: Some(base={:#x}, width={})",
@@ -98,12 +102,13 @@ fn kmain(info: BootInfo) -> ! {
         ),
         None => console::info!("early serial mmio: None"),
     }
+
     match EARLY_SERIAL.port() {
         Some(port) => console::info!("early serial port: Some({:#x})", port),
         None => console::info!("early serial port: None"),
     }
     console::flavor!("early serial's on the line!"; "(˶ᵔ ᵕ ᵔ˶)");
-    console::flavor!("[EarlySerial] Um... hello...?"; "૮꒰ྀི > . < ꒱ྀིა");
+    console::flavor!("[EarlySerial] Um... hello...?"; "₌᳐ ᗜ ֊ ᗜ ₌᳐");
 
     if mm::init().is_none() {
         panic!("MM init failed");

@@ -1,7 +1,7 @@
 use arch::VirtAddr;
 use lf_bitmap::{Bitmap, Zero};
 
-use crate::memory::{Pfn, PAGE_SIZE, phys_to_virt, virt_to_phys};
+use crate::memory::{PAGE_SIZE, Pfn, phys_to_virt, virt_to_phys};
 
 /// 页位图分配器
 pub(crate) struct BlockAllocator {
@@ -66,10 +66,16 @@ impl BlockAllocator {
 
         // 任一页未分配都视为非法释放
         for pfn in start..end {
-            assert!(self.bm.get(pfn).unwrap_or(false), "free: page not allocated");
+            assert!(
+                self.bm.get(pfn).unwrap_or(false),
+                "free: page not allocated"
+            );
         }
 
-        self.bm.range(start, end).expect("free: invalid range").fill(false);
+        self.bm
+            .range(start, end)
+            .expect("free: invalid range")
+            .fill(false);
     }
 }
 
@@ -84,6 +90,7 @@ impl Iterator for BlockMapRuns<'_> {
 
     fn next(&mut self) -> Option<Self::Item> {
         let bits = self.bm.bits();
+
         if self.next >= bits {
             return None;
         }
@@ -94,6 +101,7 @@ impl Iterator for BlockMapRuns<'_> {
 
         while self.next < bits {
             let next_free = !self.bm.get(self.next).unwrap_or(true);
+
             if next_free != free {
                 break;
             }
@@ -107,7 +115,10 @@ impl Iterator for BlockMapRuns<'_> {
 impl BlockAllocator {
     /// 返回位图中的连续页范围
     pub(crate) fn runs(&self) -> impl Iterator<Item = (Pfn, usize, bool)> {
-        BlockMapRuns { bm: &self.bm, next: 0 }
+        BlockMapRuns {
+            bm: &self.bm,
+            next: 0,
+        }
     }
 
     /// 返回页位图覆盖的总页数
@@ -120,8 +131,9 @@ impl BlockAllocator {
         let virt = VirtAddr::new(self.bm.as_words().as_ptr() as usize);
         let phys = virt_to_phys(virt);
         let pages = (self.bm.as_words().len() * 8).div_ceil(PAGE_SIZE);
-        (Pfn::from_phys(phys).expect("bitmap must be page aligned"), pages)
+        (
+            Pfn::from_phys(phys).expect("bitmap must be page aligned"),
+            pages,
+        )
     }
 }
-
-

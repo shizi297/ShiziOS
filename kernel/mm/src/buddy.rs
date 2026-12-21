@@ -3,7 +3,7 @@ use core::mem::{align_of, size_of};
 use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, Ordering};
 
-use crate::memory::{PhysicalPageSource, Pfn};
+use crate::memory::{EarlyPageSource, Pfn};
 
 /// 页是否允许被释放
 pub(crate) enum MayReturnToFreeList {
@@ -35,9 +35,37 @@ pub(crate) struct Buddy {
     free_lists: [Option<Pfn>; MAX_ORDER + 1],
 }
 
+/// 单个 order 的空闲块迭代器
+struct FreeListIter<'a> {
+    buddy: &'a Buddy,
+    current: Option<Pfn>,
+}
+
+impl Iterator for FreeListIter<'_> {
+    type Item = Pfn;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let current = self.current?;
+
+        // SAFETY: current 是空闲链表中的页号，位于元数据数组范围内
+        let entry = unsafe { &*self.buddy.entry(current.as_usize()) };
+
+        match entry {
+            PageEntry::Free { next, .. } => {
+                self.current = *next;
+                Some(current)
+            }
+            PageEntry::Used { .. } => {
+                self.current = None;
+                None
+            }
+        }
+    }
+}
+
 impl Buddy {
     /// 分配页元数据数组及其布局
-    fn allocate_metadata<A: PhysicalPageSource>(
+    fn allocate_metadata<A: EarlyPageSource>(
         allocator: &A,
         page_count: usize,
     ) -> Option<(NonNull<PageEntry>, Layout)> {
@@ -48,6 +76,7 @@ impl Buddy {
         // 按页数算出 PageEntry 数组大小
         let size = page_count.checked_mul(size_of::<PageEntry>())?;
         let layout = Layout::from_size_align(size, align_of::<PageEntry>()).ok()?;
+
         let memory = allocator.allocate(layout).ok()?;
         let ptr = memory.as_ptr() as *mut u8 as *mut PageEntry;
 
@@ -68,7 +97,7 @@ impl Buddy {
     /// 创建物理页 Buddy 分配器
     ///
     /// 初始化失败时返回原分配器
-    pub(crate) fn new<A: PhysicalPageSource>(allocator: A) -> Result<Self, A> {
+    pub(crate) fn new<A: EarlyPageSource>(allocator: A) -> Result<Self, A> {
         let page_count = allocator.page_count();
 
         // 元数据占用的页必须在读取 runs 前分配好
@@ -82,10 +111,11 @@ impl Buddy {
             for (start, count, is_free) in allocator.runs() {
                 let start = start.as_usize();
                 let end = start.checked_add(count)?;
+
                 if end > page_count {
                     return None;
                 }
-                
+
                 // 将源提供的范围状态写入对应页元数据
                 for pfn in start..end {
                     let entry = if is_free {
@@ -112,6 +142,7 @@ impl Buddy {
             let (start, count) = allocator.bitmap_range();
             let usize_start = start.as_usize();
             let usize_end = usize_start.checked_add(count)?;
+
             if usize_end > page_count {
                 return None;
             }
@@ -154,43 +185,47 @@ impl Buddy {
     }
 
     /// 按 order 分配连续物理页
-    ///
-    /// order 超过 MAX_ORDER 或没有空闲块时返回 None
-    pub(crate) fn alloc(&mut self, order: usize) -> Option<Pfn> {
+    pub(crate) fn alloc(&mut self, order: usize, align_order: usize) -> Option<Pfn> {
         if order > MAX_ORDER {
             return None;
         }
 
-        // 从目标 order 向上寻找可用块
-        let mut found_order = order;
-        while found_order <= MAX_ORDER {
-            if self.free_lists[found_order].is_some() {
-                break;
+        for current_order in order..=MAX_ORDER {
+            let found = {
+                let mut free_blocks = self.free_blocks(current_order);
+
+                if current_order >= align_order {
+                    free_blocks.next()
+                } else {
+                    free_blocks.find(|pfn| pfn.as_usize().trailing_zeros() as usize >= align_order)
+                }
+            };
+
+            let Some(base) = found else {
+                continue;
+            };
+
+            self.remove_free(base, current_order);
+
+            // 找到的块可能比目标更大；逐级拆到目标 order，保留左半块
+            self.split_blocks(base, current_order, order);
+
+            let pages = 1usize << order;
+            // 整块标记为已分配
+            for pfn in base.as_usize()..base.as_usize() + pages {
+                // SAFETY: pfn 在元数据数组范围内
+                unsafe {
+                    self.entry_mut(pfn).write(PageEntry::Used {
+                        ref_count: AtomicU32::new(1),
+                        may_return: MayReturnToFreeList::Yes,
+                    });
+                }
             }
-            found_order += 1;
-        }
-        if found_order > MAX_ORDER {
-            return None;
+
+            return Some(base);
         }
 
-        let base = self.pop_free(found_order)?;
-        // 找到的块可能比目标更大
-        // 拆分后左半块作为分配结果保留
-        self.split_blocks(base, found_order, order);
-
-        let pages = 1usize << order;
-        // 整块标记为已分配
-        for pfn in base.as_usize()..base.as_usize() + pages {
-            // SAFETY: pfn 在元数据数组范围内
-            unsafe {
-                self.entry_mut(pfn).write(PageEntry::Used {
-                    ref_count: AtomicU32::new(1),
-                    may_return: MayReturnToFreeList::Yes,
-                });
-            }
-        }
-
-        Some(base)
+        None
     }
 
     /// 释放 order 个连续物理页
@@ -208,9 +243,16 @@ impl Buddy {
         for current in start..end {
             // SAFETY: current 在数组范围内
             let entry = unsafe { &*self.entry(current) };
+
             match entry {
-                PageEntry::Used { may_return: MayReturnToFreeList::Yes, .. } => {}
-                PageEntry::Used { may_return: MayReturnToFreeList::No, .. } => {
+                PageEntry::Used {
+                    may_return: MayReturnToFreeList::Yes,
+                    ..
+                } => {}
+                PageEntry::Used {
+                    may_return: MayReturnToFreeList::No,
+                    ..
+                } => {
                     panic!("free: reserved page");
                 }
                 PageEntry::Free { .. } => panic!("free: page not allocated"),
@@ -218,6 +260,7 @@ impl Buddy {
         }
 
         let mut all_released = true;
+
         for current in start..end {
             // SAFETY: current 在数组范围内
             let entry = unsafe { &mut *self.entry_mut(current) };
@@ -229,6 +272,7 @@ impl Buddy {
                 unreachable!()
             };
             let old = ref_count.fetch_sub(1, Ordering::AcqRel);
+
             match old {
                 0 => panic!("free: invalid reference count"),
                 1 => {
@@ -283,9 +327,11 @@ impl Buddy {
         // buddy 必须完整落入物理页范围且全部空闲
         let buddy = base ^ (1usize << order);
         let buddy_end = buddy.checked_add(1usize << order)?;
+
         if buddy_end > self.page_count {
             return None;
         }
+
         if !self.is_block_free(buddy, 1usize << order) {
             return None;
         }
@@ -335,13 +381,16 @@ impl Buddy {
     fn add_free_range(&mut self, start: usize, count: usize) -> Option<()> {
         let end = start.checked_add(count)?;
         let mut pos = start;
+
         while pos < end {
             let remaining = end - pos;
             // 选择地址对齐且不超过剩余空间的最大块
             let mut block_order = 0;
+
             while block_order < MAX_ORDER {
                 let next_order = block_order + 1;
                 let block_pages = 1usize << next_order;
+
                 if pos % block_pages != 0 || block_pages > remaining {
                     break;
                 }
@@ -373,31 +422,12 @@ impl Buddy {
                 .all(|pfn| matches!(unsafe { &*self.entry(pfn) }, PageEntry::Free { .. }))
     }
 
-    /// 从指定 order 的空闲链表取出头块
-    fn pop_free(&mut self, order: usize) -> Option<Pfn> {
-        let head = self.free_lists[order]?;
-        let entry = unsafe { &mut *self.entry_mut(head.as_usize()) };
-        let next = match entry {
-            PageEntry::Free { next, prev } => {
-                *prev = None;
-                *next
-            }
-            PageEntry::Used { .. } => return None,
-        };
-
-        self.free_lists[order] = next;
-        // 取出后清除该页元数据中的前驱/后继索引
-        if let Some(next) = next {
-            let next_entry = unsafe { &mut *self.entry_mut(next.as_usize()) };
-            if let PageEntry::Free { prev, .. } = next_entry {
-                *prev = None;
-            }
+    /// 返回指定 order 中空闲块的迭代器
+    fn free_blocks(&self, order: usize) -> FreeListIter<'_> {
+        FreeListIter {
+            buddy: self,
+            current: self.free_lists[order],
         }
-        if let PageEntry::Free { next, prev } = entry {
-            *next = None;
-            *prev = None;
-        }
-        Some(head)
     }
 
     /// 把空闲块插入指定 order 的空闲链表
@@ -405,6 +435,7 @@ impl Buddy {
         let old = self.free_lists[order];
         // SAFETY: pfn 是有效空闲块基址
         let entry = unsafe { &mut *self.entry_mut(pfn.as_usize()) };
+
         if let PageEntry::Free { next, prev } = entry {
             *next = old;
             *prev = None;
@@ -416,6 +447,7 @@ impl Buddy {
         if let Some(old) = old {
             // SAFETY: old 是有效空闲块基址
             let old_entry = unsafe { &mut *self.entry_mut(old.as_usize()) };
+
             if let PageEntry::Free { prev, .. } = old_entry {
                 *prev = Some(pfn);
             }
@@ -436,7 +468,11 @@ impl Buddy {
         if let Some(prev) = prev {
             // SAFETY: prev 是有效空闲块基址
             let prev_entry = unsafe { &mut *self.entry_mut(prev.as_usize()) };
-            if let PageEntry::Free { next: prev_next, .. } = prev_entry {
+
+            if let PageEntry::Free {
+                next: prev_next, ..
+            } = prev_entry
+            {
                 *prev_next = next;
             }
         } else {
@@ -446,7 +482,11 @@ impl Buddy {
         if let Some(next) = next {
             // SAFETY: next 是有效空闲块基址
             let next_entry = unsafe { &mut *self.entry_mut(next.as_usize()) };
-            if let PageEntry::Free { prev: next_prev, .. } = next_entry {
+
+            if let PageEntry::Free {
+                prev: next_prev, ..
+            } = next_entry
+            {
                 *next_prev = prev;
             }
         }
@@ -464,4 +504,3 @@ impl Buddy {
         unsafe { self.entries.as_ptr().add(pfn) }
     }
 }
-

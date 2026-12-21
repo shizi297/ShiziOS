@@ -2,18 +2,98 @@
 
 use core::alloc::{AllocError, Allocator, GlobalAlloc, Layout};
 use core::marker::PhantomData;
+use core::mem::size_of;
 use core::ptr::NonNull;
 
-use lf_sync::{OnceLock, SpinLockIrq};
+use crate::memory::PAGE_SIZE;
+use crate::page_allocator;
+use crate::slab::{ObjectSize, Slab};
 
-/// 指向全局物理分配器的类型化引用
-struct AllocatorRef(&'static dyn Allocator);
+const MIN_SLAB_SIZE: usize = 16;
+const MAX_SLAB_SIZE: usize = 2048;
+const SLAB_MAX_EMPTY: usize = 5;
 
-// SAFETY: 所有访问都会经过中断安全自旋锁串行化
-unsafe impl Send for AllocatorRef {}
+const _: () = assert!(MIN_SLAB_SIZE > 0);
+const _: () = assert!(MIN_SLAB_SIZE & (MIN_SLAB_SIZE - 1) == 0);
+const _: () = assert!(MAX_SLAB_SIZE & (MAX_SLAB_SIZE - 1) == 0);
+const _: () = assert!(MIN_SLAB_SIZE <= MAX_SLAB_SIZE);
+const _: () = assert!(MIN_SLAB_SIZE >= size_of::<*mut u8>());
+const _: () = assert!(MAX_SLAB_SIZE <= PAGE_SIZE);
 
-static PHYSICAL_ALLOCATOR: OnceLock<SpinLockIrq<AllocatorRef, arch::IrqSaveImpl>> =
-    OnceLock::new();
+/// 一个固定大小类
+struct SlabClass<const SIZE: usize>;
+
+impl<const SIZE: usize> ObjectSize for SlabClass<SIZE> {
+    const SIZE: usize = SIZE;
+}
+
+/// 固定大小类的 Slab 分配器集合
+struct SlabSet {
+    slab_16: Slab<SlabClass<16>>,
+    slab_32: Slab<SlabClass<32>>,
+    slab_64: Slab<SlabClass<64>>,
+    slab_128: Slab<SlabClass<128>>,
+    slab_256: Slab<SlabClass<256>>,
+    slab_512: Slab<SlabClass<512>>,
+    slab_1024: Slab<SlabClass<1024>>,
+    slab_2048: Slab<SlabClass<2048>>,
+}
+
+impl SlabSet {
+    const fn new() -> Self {
+        Self {
+            slab_16: Slab::new(SLAB_MAX_EMPTY),
+            slab_32: Slab::new(SLAB_MAX_EMPTY),
+            slab_64: Slab::new(SLAB_MAX_EMPTY),
+            slab_128: Slab::new(SLAB_MAX_EMPTY),
+            slab_256: Slab::new(SLAB_MAX_EMPTY),
+            slab_512: Slab::new(SLAB_MAX_EMPTY),
+            slab_1024: Slab::new(SLAB_MAX_EMPTY),
+            slab_2048: Slab::new(SLAB_MAX_EMPTY),
+        }
+    }
+
+    fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
+        self.slab_for_size(layout.size())
+            .ok_or(AllocError)?
+            .allocate(layout)
+    }
+
+    /// 归还小对象
+    ///
+    /// # Safety
+    ///
+    /// `ptr` 必须来自同一大小类的 Slab，且 `layout` 与分配时一致
+    unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
+        let Some(slab) = self.slab_for_size(layout.size()) else {
+            unreachable!("deallocate: invalid slab size class");
+        };
+
+        // SAFETY: 调用者保证 ptr 来自同一 Slab，且 layout 与分配时一致
+        unsafe { slab.deallocate(ptr, layout) };
+    }
+
+    fn slab_for_size(&self, size: usize) -> Option<&dyn Allocator> {
+        if size > MAX_SLAB_SIZE {
+            return None;
+        }
+
+        let class_size = size.max(MIN_SLAB_SIZE).next_power_of_two();
+        match class_size {
+            16 => Some(&self.slab_16),
+            32 => Some(&self.slab_32),
+            64 => Some(&self.slab_64),
+            128 => Some(&self.slab_128),
+            256 => Some(&self.slab_256),
+            512 => Some(&self.slab_512),
+            1024 => Some(&self.slab_1024),
+            2048 => Some(&self.slab_2048),
+            _ => None,
+        }
+    }
+}
+
+static SMALL_ALLOCATOR: SlabSet = SlabSet::new();
 
 /// 物理内存分配域
 pub struct Phys;
@@ -39,25 +119,20 @@ pub struct KernelAllocator<K> {
 impl<K> KernelAllocator<K> {
     /// 创建内核分配器值
     pub const fn new() -> Self {
-        Self {
-            _kind: PhantomData,
-        }
+        Self { _kind: PhantomData }
     }
 }
 
 impl KernelAllocator<Phys> {
     /// 按布局和标志分配内核内存
-    pub fn alloc(
-        &self,
-        layout: Layout,
-        flags: AllocFlags,
-    ) -> Result<NonNull<[u8]>, AllocError> {
+    pub fn alloc(&self, layout: Layout, flags: AllocFlags) -> Result<NonNull<[u8]>, AllocError> {
         let _ = flags;
-        let Some(allocator) = PHYSICAL_ALLOCATOR.get() else {
-            return Err(AllocError);
-        };
-        let guard = allocator.lock();
-        guard.0.allocate(layout)
+
+        if layout.size() <= MAX_SLAB_SIZE {
+            SMALL_ALLOCATOR.allocate(layout)
+        } else {
+            page_allocator::allocate(layout)
+        }
     }
 
     /// 释放通过 `alloc` 获得的内存
@@ -66,12 +141,13 @@ impl KernelAllocator<Phys> {
     ///
     /// `ptr` 必须来自同一分配器的 `alloc`，且 `layout` 与分配时一致
     pub unsafe fn free(&self, ptr: NonNull<u8>, layout: Layout) {
-        let Some(allocator) = PHYSICAL_ALLOCATOR.get() else {
-            panic!("kernel allocator not initialized");
-        };
-        let guard = allocator.lock();
-        // SAFETY: 调用者保证 ptr 来自同一分配器的 alloc，且 layout 与分配时一致
-        unsafe { guard.0.deallocate(ptr, layout) };
+        if layout.size() <= MAX_SLAB_SIZE {
+            // SAFETY: 调用者保证 ptr 来自同一分配器的 alloc，且 layout 与分配时一致
+            unsafe { SMALL_ALLOCATOR.deallocate(ptr, layout) };
+        } else {
+            // SAFETY: 调用者保证 ptr 来自同一分配器的 alloc，且 layout 与分配时一致
+            unsafe { page_allocator::deallocate(ptr, layout) };
+        }
     }
 }
 
@@ -110,13 +186,3 @@ unsafe impl GlobalAlloc for GlobalAllocator {
 #[cfg(not(test))]
 #[global_allocator]
 static GLOBAL_ALLOCATOR: GlobalAllocator = GlobalAllocator::new();
-
-/// 将选中的物理分配器发布为全局物理分配器
-pub(crate) fn publish(allocator: &'static dyn Allocator) {
-    if PHYSICAL_ALLOCATOR
-        .set(SpinLockIrq::new(AllocatorRef(allocator)))
-        .is_err()
-    {
-        panic!("physical allocator already initialized");
-    }
-}
