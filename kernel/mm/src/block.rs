@@ -1,4 +1,4 @@
-use arch::VirtAddr;
+use arch_api::VirtAddr;
 use lf_bitmap::{Bitmap, Zero};
 
 use crate::memory::{PAGE_SIZE, Pfn, phys_to_virt, virt_to_phys};

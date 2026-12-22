@@ -3,13 +3,11 @@ use core::arch::asm;
 use arch_api::IrqSave;
 
 /// x86_64 的中断状态实现
-pub struct X86_64IrqSave;
+struct X86_64IrqSave;
 
 const IF: u64 = 1 << 9;
 
 impl IrqSave for X86_64IrqSave {
-    type State = u64;
-
     fn save_and_disable() -> u64 {
         let flags: u64;
         // SAFETY: `pushfq`/`pop` 读写 RFLAGS，随后关中断
@@ -30,3 +28,5 @@ impl IrqSave for X86_64IrqSave {
         }
     }
 }
+
+arch_api::irq_impl!(X86_64IrqSave);

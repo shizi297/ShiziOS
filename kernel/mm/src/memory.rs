@@ -1,6 +1,6 @@
 use core::alloc::Allocator;
 
-use arch::{PhysAddr, VirtAddr};
+use arch_api::{PhysAddr, VirtAddr};
 
 /// 物理地址转 HHDM 虚拟地址
 pub(crate) fn phys_to_virt(phys: PhysAddr) -> VirtAddr {

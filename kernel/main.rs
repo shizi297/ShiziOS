@@ -1,7 +1,8 @@
 #![no_std]
 #![no_main]
 
-use arch::{EARLY_SERIAL, EarlySerial, EarlySerialKind, NS16550_CLOCK};
+use arch::NS16550_CLOCK;
+use arch_api::{EarlySerialKind, Serial};
 use boot::BootInfo;
 
 /// 内核入口，由引导协议直接跳转到这里
@@ -16,12 +17,12 @@ fn kmain(info: BootInfo) -> ! {
     }
     let info = boot::info();
 
-    let backend = match EARLY_SERIAL.kind() {
+    let backend = match Serial::kind() {
         EarlySerialKind::Ns16550 => {
-            if let Some(mmio) = EARLY_SERIAL.mmio() {
+            if let Some(mmio) = Serial::mmio() {
                 // SAFETY: 平台提供的 MMIO 基址已经映射
                 unsafe { console::SerialBackend::new_mmio(mmio.base, mmio.width, NS16550_CLOCK) }
-            } else if let Some(port) = EARLY_SERIAL.port() {
+            } else if let Some(port) = Serial::port() {
                 console::SerialBackend::new_port(port, NS16550_CLOCK)
             } else {
                 panic!("NS16550 serial resource is missing");
@@ -92,9 +93,9 @@ fn kmain(info: BootInfo) -> ! {
     console::flavor!("kmsg's taking notes!"; "(´｡• ᵕ •｡`)");
 
     // 早期串口
-    console::info!("early serial kind: {:?}", EARLY_SERIAL.kind());
+    console::info!("early serial kind: {:?}", Serial::kind());
 
-    match EARLY_SERIAL.mmio() {
+    match Serial::mmio() {
         Some(mmio) => console::info!(
             "early serial mmio: Some(base={:#x}, width={})",
             mmio.base,
@@ -103,7 +104,7 @@ fn kmain(info: BootInfo) -> ! {
         None => console::info!("early serial mmio: None"),
     }
 
-    match EARLY_SERIAL.port() {
+    match Serial::port() {
         Some(port) => console::info!("early serial port: Some({:#x})", port),
         None => console::info!("early serial port: None"),
     }

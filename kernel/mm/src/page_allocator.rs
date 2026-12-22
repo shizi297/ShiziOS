@@ -11,7 +11,7 @@ struct AllocatorRef(&'static dyn Allocator);
 // SAFETY: 所有访问都会经过中断安全自旋锁串行化
 unsafe impl Send for AllocatorRef {}
 
-static PAGE_ALLOCATOR: OnceLock<SpinLockIrq<AllocatorRef, arch::IrqSaveImpl>> = OnceLock::new();
+static PAGE_ALLOCATOR: OnceLock<SpinLockIrq<AllocatorRef>> = OnceLock::new();
 
 /// 将选中的页分配器注册为全局页分配器
 pub(crate) fn publish(allocator: &'static dyn Allocator) {

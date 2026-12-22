@@ -1,7 +1,7 @@
 use core::panic::PanicInfo;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use arch::{IrqSave, SmpIrqMessage, SmpIrqTarget};
+use arch_api::{Irq, Smp, SmpIrqMessage, SmpIrqTarget};
 
 use crate::{panic_print, panic_write_str};
 
@@ -21,13 +21,13 @@ fn panic_handler(info: &PanicInfo<'_>) -> ! {
         halt();
     }
 
-    let _ = arch::IrqSaveImpl::save_and_disable();
+    let _ = Irq::save_and_disable();
 
     if PANIC_OWNER.swap(true, Ordering::AcqRel) {
         halt();
     }
 
-    arch::smp_irq().send_irq(SmpIrqTarget::AllExceptSelf, SmpIrqMessage::Stop);
+    Smp::send_irq(SmpIrqTarget::AllExceptSelf, SmpIrqMessage::Stop);
 
     print_panic(info);
     halt();

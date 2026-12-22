@@ -1,6 +1,6 @@
-use arch_api::OnceLock;
 use arch_api::{CpuSummary, HypervisorKind};
 use core::mem::{offset_of, size_of};
+use lf_sync::OnceLock;
 use raw_cpuid::{CpuId, Hypervisor};
 use x86_64::registers::control::{Cr0, Cr0Flags, Cr4, Cr4Flags};
 use x86_64::registers::xcontrol::{XCr0, XCr0Flags};

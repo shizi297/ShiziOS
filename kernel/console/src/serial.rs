@@ -13,7 +13,7 @@ enum Uart {
 pub struct SerialBackend;
 
 static SERIAL: SerialBackend = SerialBackend;
-static UART: SpinLockIrq<Option<Uart>, arch::IrqSaveImpl> = SpinLockIrq::new(None);
+static UART: SpinLockIrq<Option<Uart>> = SpinLockIrq::new(None);
 const CLEAR_SCREEN: &[u8] = b"\x1b[2J\x1b[H";
 
 fn clear_uart(uart: &mut Uart) {

@@ -16,7 +16,7 @@ use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
 
-use arch::{PhysAddr, VirtAddr};
+use arch_api::{PhysAddr, VirtAddr};
 
 use boot::MemoryRegionKind;
 use lf_bitmap::{Bitmap, One};

@@ -1,51 +1,49 @@
 use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut};
 
-use arch::IrqSave;
+use arch_api::Irq;
 
 use crate::{SpinLock, SpinLockGuard};
 
 /// 关中断守卫，析构时恢复
-pub struct IrqGuard<I: IrqSave> {
-    state: Option<I::State>,
+pub struct IrqGuard {
+    state: Option<u64>,
     // 中断状态属于当前 CPU，禁止跨 CPU 传递
     _not_send: PhantomData<*const ()>,
 }
 
-impl<I: IrqSave> IrqGuard<I> {
+impl IrqGuard {
     pub fn new() -> Self {
         Self {
-            state: Some(I::save_and_disable()),
+            state: Some(Irq::save_and_disable()),
             _not_send: PhantomData,
         }
     }
 }
 
-impl<I: IrqSave> Default for IrqGuard<I> {
+impl Default for IrqGuard {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<I: IrqSave> Drop for IrqGuard<I> {
+impl Drop for IrqGuard {
     fn drop(&mut self) {
         if let Some(state) = self.state.take() {
-            I::restore(state);
+            Irq::restore(state);
         }
     }
 }
 
 /// 关中断的自旋锁
-pub struct SpinLockIrq<T, I: IrqSave> {
+pub struct SpinLockIrq<T> {
     lock: SpinLock<T>,
-    _marker: PhantomData<I>,
 }
 
-impl<T, I: IrqSave> SpinLockIrq<T, I> {
+impl<T> SpinLockIrq<T> {
     pub const fn new(value: T) -> Self {
         Self {
             lock: SpinLock::new(value),
-            _marker: PhantomData,
         }
     }
 
@@ -66,8 +64,8 @@ impl<T, I: IrqSave> SpinLockIrq<T, I> {
         unsafe { self.lock.get_unchecked() }
     }
 
-    pub fn lock(&self) -> SpinLockIrqGuard<'_, T, I> {
-        let irq = IrqGuard::<I>::new();
+    pub fn lock(&self) -> SpinLockIrqGuard<'_, T> {
+        let irq = IrqGuard::new();
         let lock = self.lock.lock();
         SpinLockIrqGuard {
             lock: Some(lock),
@@ -75,8 +73,8 @@ impl<T, I: IrqSave> SpinLockIrq<T, I> {
         }
     }
 
-    pub fn try_lock(&self) -> Option<SpinLockIrqGuard<'_, T, I>> {
-        let irq = IrqGuard::<I>::new();
+    pub fn try_lock(&self) -> Option<SpinLockIrqGuard<'_, T>> {
+        let irq = IrqGuard::new();
 
         match self.lock.try_lock() {
             Some(lock) => Some(SpinLockIrqGuard {
@@ -89,12 +87,12 @@ impl<T, I: IrqSave> SpinLockIrq<T, I> {
 }
 
 /// 关中断自旋锁的守卫
-pub struct SpinLockIrqGuard<'a, T, I: IrqSave> {
+pub struct SpinLockIrqGuard<'a, T> {
     lock: Option<SpinLockGuard<'a, T>>,
-    _irq: IrqGuard<I>,
+    _irq: IrqGuard,
 }
 
-impl<T, I: IrqSave> Deref for SpinLockIrqGuard<'_, T, I> {
+impl<T> Deref for SpinLockIrqGuard<'_, T> {
     type Target = T;
 
     fn deref(&self) -> &T {
@@ -102,13 +100,13 @@ impl<T, I: IrqSave> Deref for SpinLockIrqGuard<'_, T, I> {
     }
 }
 
-impl<T, I: IrqSave> DerefMut for SpinLockIrqGuard<'_, T, I> {
+impl<T> DerefMut for SpinLockIrqGuard<'_, T> {
     fn deref_mut(&mut self) -> &mut T {
         self.lock.as_mut().expect("lock released")
     }
 }
 
-impl<T, I: IrqSave> Drop for SpinLockIrqGuard<'_, T, I> {
+impl<T> Drop for SpinLockIrqGuard<'_, T> {
     fn drop(&mut self) {
         // 先解锁，再恢复中断
         drop(self.lock.take());
@@ -123,38 +121,36 @@ mod tests {
     use std::thread;
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    struct FakeIrq;
-    struct NoopIrq;
-
     static IRQ_ENABLED: AtomicBool = AtomicBool::new(true);
+    static IRQ_SAVE_COUNT: AtomicUsize = AtomicUsize::new(0);
 
-    impl arch::IrqSave for FakeIrq {
-        type State = bool;
+    struct TestIrq;
 
-        fn save_and_disable() -> Self::State {
-            IRQ_ENABLED.swap(false, Ordering::SeqCst)
+    impl arch_api::IrqSave for TestIrq {
+        fn save_and_disable() -> u64 {
+            IRQ_SAVE_COUNT.fetch_add(1, Ordering::SeqCst);
+            IRQ_ENABLED.swap(false, Ordering::SeqCst) as u64
         }
 
-        fn restore(state: Self::State) {
-            IRQ_ENABLED.store(state, Ordering::SeqCst);
+        fn restore(state: u64) {
+            IRQ_ENABLED.store(state != 0, Ordering::SeqCst);
         }
     }
 
-    impl arch::IrqSave for NoopIrq {
-        type State = ();
+    arch_api::irq_impl!(TestIrq);
 
-        fn save_and_disable() -> Self::State {}
-        fn restore(_: Self::State) {}
+    fn reset_irq() {
+        IRQ_ENABLED.store(true, Ordering::SeqCst);
     }
 
     #[test]
     fn guard_disables_and_restores_irq() {
         let _test = TEST_LOCK.lock().unwrap();
+        reset_irq();
         assert!(IRQ_ENABLED.load(Ordering::SeqCst));
 
         {
-            let _guard = IrqGuard::<FakeIrq>::new();
+            let _guard = IrqGuard::new();
             assert!(!IRQ_ENABLED.load(Ordering::SeqCst));
         }
 
@@ -164,11 +160,12 @@ mod tests {
     #[test]
     fn nested_guards_restore_in_order() {
         let _test = TEST_LOCK.lock().unwrap();
+        reset_irq();
 
         {
-            let _outer = IrqGuard::<FakeIrq>::new();
+            let _outer = IrqGuard::new();
             {
-                let _inner = IrqGuard::<FakeIrq>::new();
+                let _inner = IrqGuard::new();
                 assert!(!IRQ_ENABLED.load(Ordering::SeqCst));
             }
             assert!(!IRQ_ENABLED.load(Ordering::SeqCst));
@@ -180,7 +177,8 @@ mod tests {
     #[test]
     fn lock_irq_restores_after_unlock() {
         let _test = TEST_LOCK.lock().unwrap();
-        static LOCK: SpinLockIrq<usize, FakeIrq> = SpinLockIrq::new(0);
+        reset_irq();
+        static LOCK: SpinLockIrq<usize> = SpinLockIrq::new(0);
 
         {
             let mut guard = LOCK.lock();
@@ -193,7 +191,9 @@ mod tests {
 
     #[test]
     fn concurrent_increment_with_irq() {
-        let lock = Arc::new(SpinLockIrq::<usize, NoopIrq>::new(0));
+        let _test = TEST_LOCK.lock().unwrap();
+        reset_irq();
+        let lock = Arc::new(SpinLockIrq::new(0usize));
         let mut handles = std::vec::Vec::new();
 
         for _ in 0..4 {
@@ -215,7 +215,8 @@ mod tests {
     #[test]
     fn try_lock() {
         let _test = TEST_LOCK.lock().unwrap();
-        static LOCK: SpinLockIrq<u32, FakeIrq> = SpinLockIrq::new(0);
+        reset_irq();
+        static LOCK: SpinLockIrq<u32> = SpinLockIrq::new(0);
         let guard = LOCK.lock();
 
         assert!(LOCK.try_lock().is_none());
@@ -227,24 +228,13 @@ mod tests {
 
     #[test]
     fn state_counter() {
-        static COUNT: AtomicUsize = AtomicUsize::new(0);
-        struct CountingIrq;
-
-        impl arch::IrqSave for CountingIrq {
-            type State = bool;
-
-            fn save_and_disable() -> Self::State {
-                COUNT.fetch_add(1, Ordering::SeqCst);
-                true
-            }
-
-            fn restore(_: Self::State) {}
-        }
+        let _test = TEST_LOCK.lock().unwrap();
+        let before = IRQ_SAVE_COUNT.load(Ordering::SeqCst);
 
         {
-            let _guard = IrqGuard::<CountingIrq>::new();
+            let _guard = IrqGuard::new();
         }
 
-        assert_eq!(COUNT.load(Ordering::SeqCst), 1);
+        assert_eq!(IRQ_SAVE_COUNT.load(Ordering::SeqCst), before + 1);
     }
 }

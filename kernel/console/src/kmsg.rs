@@ -54,7 +54,7 @@ unsafe impl Sync for SlotArray {}
 static SLOTS: SlotArray = SlotArray {
     slots: UnsafeCell::new([const { Slot::new() }; KMSG_SLOTS]),
 };
-static WRITER: SpinLockIrq<WriterState, arch::IrqSaveImpl> =
+static WRITER: SpinLockIrq<WriterState> =
     SpinLockIrq::new(WriterState { next_seq: 0 });
 static PUBLISHED: AtomicU64 = AtomicU64::new(0);
 

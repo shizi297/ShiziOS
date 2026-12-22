@@ -1,17 +1,14 @@
 #![no_std]
 
-/// 关中断并保存状态的能力
-///
-/// 由 `arch-*` 实现 crate 提供具体实现
 mod address;
 mod fault;
-mod once;
-mod smp_irq;
+pub mod irq;
+pub mod smp_irq;
 
 pub use address::{PhysAddr, VirtAddr};
 pub use fault::{AddressFault, AddressFaultHandler};
-pub use once::OnceLock;
-pub use smp_irq::{CpuId, SmpIrq, SmpIrqMessage, SmpIrqTarget};
+pub use irq::{Irq, IrqSave};
+pub use smp_irq::{CpuId, Smp, SmpIrq, SmpIrqMessage, SmpIrqTarget};
 
 /// CPU 虚拟化环境
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,14 +49,6 @@ pub struct CpuSummary {
     pub kvm: bool,
 }
 
-pub trait IrqSave: Send + Sync + 'static {
-    type State;
-
-    fn save_and_disable() -> Self::State;
-
-    fn restore(state: Self::State);
-}
-
 /// 早期串口控制器类型
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EarlySerialKind {
@@ -76,13 +65,19 @@ pub struct MmioSerial {
     pub width: usize,
 }
 
-/// 平台早期串口定位接口
-///
-/// 只描述资源，不负责初始化
-pub trait EarlySerial {
-    fn kind(&self) -> EarlySerialKind;
+// 平台早期串口定位接口
+//
+// 只描述资源，不负责初始化
+unitrait::unitrait! {
+    #[symbol_prefix = "_shizios_arch_serial"]
+    pub trait EarlySerial {
+        fn kind() -> EarlySerialKind;
 
-    fn mmio(&self) -> Option<MmioSerial>;
+        fn mmio() -> Option<MmioSerial>;
 
-    fn port(&self) -> Option<u16>;
+        fn port() -> Option<u16>;
+    }
+
+    pub struct Serial;
+    macro serial_impl(path = $crate);
 }

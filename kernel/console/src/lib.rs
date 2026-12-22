@@ -27,7 +27,7 @@ pub trait ConsoleBackend: Send + Sync {
     fn write_char(&self, ch: char);
 }
 
-static BACKEND: SpinLockIrq<Option<&'static dyn ConsoleBackend>, arch::IrqSaveImpl> =
+static BACKEND: SpinLockIrq<Option<&'static dyn ConsoleBackend>> =
     SpinLockIrq::new(None);
 
 struct Writer<'a> {

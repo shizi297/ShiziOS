@@ -247,7 +247,7 @@ unsafe impl<G: ObjectSize> Send for State<G> {}
 ///
 /// 块大小固定为 BLOCK_SIZE，对象槽位从块基址开始，元数据区在块尾
 pub(crate) struct Slab<G: ObjectSize> {
-    state: SpinLockIrq<State<G>, arch::IrqSaveImpl>,
+    state: SpinLockIrq<State<G>>,
     max_empty: usize,
 }
 

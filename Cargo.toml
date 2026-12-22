@@ -27,3 +27,4 @@ lf-bitmap = { path = "klib/lf-bitmap" }
 boot = { path = "kernel/boot" }
 console = { path = "kernel/console" }
 mm = { path = "kernel/mm" }
+unitrait = "2.0.0"
