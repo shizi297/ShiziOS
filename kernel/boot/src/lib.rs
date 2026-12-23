@@ -102,7 +102,7 @@ impl Uuid {
 }
 
 /// 引导器加载的文件信息，内核和模块共用
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct FileInfo {
     pub data: &'static [u8],
     pub path: &'static str,
@@ -227,7 +227,7 @@ pub enum PagingMode {
 }
 
 /// 帧缓冲信息
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct FramebufferInfo {
     pub address: *mut (),
     pub width: u64,
@@ -284,7 +284,7 @@ fn framebuffer_info(fb: &'static limine::framebuffer::Framebuffer) -> Framebuffe
 }
 
 /// 可选显示模式
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct VideoModeInfo {
     pub pitch: u64,
     pub width: u64,
@@ -351,7 +351,7 @@ pub struct FontInfo {
 }
 
 /// Flanterm 控制台参数
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct ConsoleInfo {
     pub canvas: *mut u8,
     pub canvas_len: usize,
