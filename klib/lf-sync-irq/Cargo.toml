@@ -1,0 +1,12 @@
+[package]
+name = "lf-sync-irq"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+
+[lib]
+name = "lf_sync_irq"
+
+[dependencies]
+arch-api = { workspace = true }
+lf-sync = { workspace = true }

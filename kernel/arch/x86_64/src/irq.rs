@@ -1,9 +1,9 @@
 use core::arch::asm;
 
-use arch_api::IrqSave;
+use arch_core::IrqSave;
 
 /// x86_64 的中断状态实现
-struct X86_64IrqSave;
+pub struct X86_64IrqSave;
 
 const IF: u64 = 1 << 9;
 
@@ -28,5 +28,3 @@ impl IrqSave for X86_64IrqSave {
         }
     }
 }
-
-arch_api::irq_impl!(X86_64IrqSave);

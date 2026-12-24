@@ -8,4 +8,7 @@ rust-version.workspace = true
 name = "arch_api"
 
 [dependencies]
-unitrait = { workspace = true }
+arch-core = { workspace = true }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+arch-x86_64 = { workspace = true }

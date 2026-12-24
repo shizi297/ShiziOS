@@ -1,4 +1,4 @@
-use arch_api::{EarlySerial, EarlySerialKind, MmioSerial};
+use arch_core::{EarlySerial, EarlySerialKind, MmioSerial};
 
 /// COM1 的端口基地址
 const COM1_PORT: u16 = 0x3F8;
@@ -7,7 +7,7 @@ const COM1_PORT: u16 = 0x3F8;
 pub const NS16550_CLOCK: u32 = 1_843_200;
 
 /// x86_64 平台的早期串口描述
-struct X86_64EarlySerial;
+pub struct X86_64EarlySerial;
 
 impl EarlySerial for X86_64EarlySerial {
     fn kind() -> EarlySerialKind {
@@ -22,5 +22,3 @@ impl EarlySerial for X86_64EarlySerial {
         Some(COM1_PORT)
     }
 }
-
-arch_api::serial_impl!(X86_64EarlySerial);

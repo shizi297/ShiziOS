@@ -2,7 +2,7 @@
 #![no_main]
 
 use arch::NS16550_CLOCK;
-use arch_api::{EarlySerialKind, Serial};
+use arch_api::{EarlySerial, EarlySerialKind, Serial};
 use boot::BootInfo;
 
 /// 内核入口，由引导协议直接跳转到这里

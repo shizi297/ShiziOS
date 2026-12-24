@@ -1,9 +1,8 @@
 use core::sync::atomic::{AtomicPtr, Ordering};
 
-use arch_api::{AddressFault, AddressFaultHandler};
+use arch_core::{AddressFault, AddressFaultHandler, VirtAddr};
 
 use crate::extable::find_fixup;
-use arch_api::VirtAddr;
 use x86_64::registers::control::Cr2;
 
 use crate::entry::PtRegs;

@@ -20,13 +20,7 @@ pub enum SmpIrqMessage {
     FunctionCall,
 }
 
-// 跨 CPU 中断发送接口
-unitrait::unitrait! {
-    #[symbol_prefix = "_shizios_arch_smp"]
-    pub trait SmpIrq {
-        fn send_irq(target: SmpIrqTarget, message: SmpIrqMessage);
-    }
-
-    pub struct Smp;
-    macro smp_impl(path = $crate::smp_irq);
+/// 跨 CPU 中断发送接口
+pub trait SmpIrq {
+    fn send_irq(target: SmpIrqTarget, message: SmpIrqMessage);
 }

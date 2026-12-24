@@ -3,7 +3,8 @@
 use core::alloc::{AllocError, Allocator, Layout};
 use core::ptr::NonNull;
 
-use lf_sync::{OnceLock, SpinLockIrq};
+use lf_sync::OnceLock;
+use lf_sync_irq::SpinLockIrq;
 
 /// 指向全局页分配器的类型化引用
 struct AllocatorRef(&'static dyn Allocator);

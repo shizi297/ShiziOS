@@ -3,7 +3,7 @@ use core::marker::PhantomData;
 use core::mem::{align_of, size_of};
 use core::ptr::{self, NonNull};
 
-use lf_sync::SpinLockIrq;
+use lf_sync_irq::SpinLockIrq;
 
 use crate::page_allocator;
 

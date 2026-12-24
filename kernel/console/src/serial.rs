@@ -1,6 +1,6 @@
 use core::ptr::NonNull;
 
-use lf_sync::SpinLockIrq;
+use lf_sync_irq::SpinLockIrq;
 use some_serial::ns16550::{Mmio, Ns16550, Port};
 
 use crate::ConsoleBackend;

@@ -1,7 +1,7 @@
 use core::panic::PanicInfo;
 use core::sync::atomic::{AtomicBool, Ordering};
 
-use arch_api::{Irq, Smp, SmpIrqMessage, SmpIrqTarget};
+use arch_api::{Irq, IrqSave, Smp, SmpIrq, SmpIrqMessage, SmpIrqTarget};
 
 use crate::{panic_print, panic_write_str};
 

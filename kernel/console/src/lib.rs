@@ -7,7 +7,7 @@ mod serial;
 use core::fmt;
 use core::fmt::Write as _;
 
-use lf_sync::SpinLockIrq;
+use lf_sync_irq::SpinLockIrq;
 
 pub use panic::set_smp_ready;
 pub use serial::SerialBackend;
@@ -27,8 +27,7 @@ pub trait ConsoleBackend: Send + Sync {
     fn write_char(&self, ch: char);
 }
 
-static BACKEND: SpinLockIrq<Option<&'static dyn ConsoleBackend>> =
-    SpinLockIrq::new(None);
+static BACKEND: SpinLockIrq<Option<&'static dyn ConsoleBackend>> = SpinLockIrq::new(None);
 
 struct Writer<'a> {
     backend: &'a dyn ConsoleBackend,

@@ -3,7 +3,7 @@ use core::fmt;
 use core::fmt::Write as _;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-use lf_sync::SpinLockIrq;
+use lf_sync_irq::SpinLockIrq;
 
 use crate::Level;
 
@@ -54,8 +54,7 @@ unsafe impl Sync for SlotArray {}
 static SLOTS: SlotArray = SlotArray {
     slots: UnsafeCell::new([const { Slot::new() }; KMSG_SLOTS]),
 };
-static WRITER: SpinLockIrq<WriterState> =
-    SpinLockIrq::new(WriterState { next_seq: 0 });
+static WRITER: SpinLockIrq<WriterState> = SpinLockIrq::new(WriterState { next_seq: 0 });
 static PUBLISHED: AtomicU64 = AtomicU64::new(0);
 
 struct SlotWriter<'a> {

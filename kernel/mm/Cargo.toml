@@ -10,6 +10,7 @@ name = "mm"
 [dependencies]
 arch-api = { workspace = true }
 lf-sync = { workspace = true }
+lf-sync-irq = { workspace = true }
 lf-bitmap = { workspace = true }
 boot = { workspace = true }
 console = { workspace = true }

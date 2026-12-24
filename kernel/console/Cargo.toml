@@ -9,7 +9,7 @@ name = "console"
 
 [dependencies]
 arch-api = { workspace = true }
-lf-sync = { workspace = true }
+lf-sync-irq = { workspace = true }
 some-serial = "=0.7.8"
 
 [build-dependencies]

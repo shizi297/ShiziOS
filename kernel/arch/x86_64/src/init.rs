@@ -1,4 +1,4 @@
-use arch_api::{CpuSummary, HypervisorKind};
+use arch_core::{CpuSummary, HypervisorKind};
 use core::mem::{offset_of, size_of};
 use lf_sync::OnceLock;
 use raw_cpuid::{CpuId, Hypervisor};
