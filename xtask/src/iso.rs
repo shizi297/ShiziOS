@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
 use crate::deps::ToolScope;
-use crate::download::{LimineFiles, sha256_file};
+use crate::download::{LimineFiles, hex_lower, sha256_file};
 
 const CACHE_HEADER: &str = "ShiziOS xtask cache";
 const CACHE_VERSION: &str = "versions 1";
@@ -36,7 +36,7 @@ fn hash_files(paths: &[&Path]) -> Result<String> {
             hasher.update(&buffer[..read]);
         }
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hex_lower(&hasher.finalize()))
 }
 
 struct CacheData {

@@ -13,4 +13,4 @@ lf-sync-irq = { workspace = true }
 some-serial = "=0.7.8"
 
 [build-dependencies]
-toml = "0.8"
+toml = "1"

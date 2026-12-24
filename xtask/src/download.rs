@@ -15,6 +15,19 @@ const LIMINE_RELEASE_URL: &str =
 const LIMINE_USER_AGENT: &str = "shizios-xtask";
 const OVMF_RELEASE_BASE: &str = "https://github.com/rust-osdev/ovmf-prebuilt/releases/download";
 
+pub(crate) fn hex_lower(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+
+    let mut out = String::with_capacity(bytes.len() * 2);
+
+    for &byte in bytes {
+        out.push(HEX[(byte >> 4) as usize] as char);
+        out.push(HEX[(byte & 0x0f) as usize] as char);
+    }
+
+    out
+}
+
 #[derive(Clone)]
 pub(crate) struct UpdateOptions {
     pub(crate) proxy: Option<String>,
@@ -186,7 +199,7 @@ pub(crate) fn sha256_file(path: &Path) -> Result<String> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hex_lower(&hasher.finalize()))
 }
 
 fn cache_path(root: &Path, name: &str) -> PathBuf {
@@ -311,7 +324,7 @@ fn extract_zip_member(zip_path: &Path, wanted: &str, dest: &Path) -> Result<()> 
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
 
-        if entry.name().ends_with(wanted) {
+        if entry.name()?.ends_with(wanted) {
             let mut out =
                 fs::File::create(dest).with_context(|| format!("create {}", dest.display()))?;
             io::copy(&mut entry, &mut out)?;
