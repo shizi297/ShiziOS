@@ -457,7 +457,7 @@ unsafe impl<G: ObjectSize> Allocator for Slab<G> {
 
         let new_inuse = old_inuse - 1;
 
-        // SAFETY: block 是存活的块元数据区，调用者持有 slab 锁；
+        // SAFETY: block 是存活的块元数据区，调用者持有 slab 锁
         // ptr 是本块对象槽位，freelist 指针有效
         unsafe {
             let meta = &mut *block.as_ptr();

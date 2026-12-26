@@ -207,7 +207,8 @@ impl Buddy {
 
             self.remove_free(base, current_order);
 
-            // 找到的块可能比目标更大；逐级拆到目标 order，保留左半块
+            // 找到的块可能比目标更大
+            // 逐级拆到目标 order，保留左半块
             self.split_blocks(base, current_order, order);
 
             let pages = 1usize << order;

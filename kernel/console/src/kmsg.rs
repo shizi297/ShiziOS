@@ -48,7 +48,8 @@ struct SlotArray {
     slots: UnsafeCell<[Slot; KMSG_SLOTS]>,
 }
 
-// SAFETY: 写者由 WRITER 串行化；读者通过 slot.seq 的 seqlock 校验
+// SAFETY: 写者由 WRITER 串行化
+// 读者通过 slot.seq 的 seqlock 校验
 unsafe impl Sync for SlotArray {}
 
 static SLOTS: SlotArray = SlotArray {

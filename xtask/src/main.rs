@@ -121,7 +121,9 @@ struct UpdateArgs {
     /// Resource to update
     #[arg(value_enum)]
     target: Option<UpdateTarget>,
-    /// Use a download proxy; without a value, use https://cdn.gh-proxy.org/
+    /// 使用下载代理
+    ///
+    /// 未指定值时使用 https://cdn.gh-proxy.org/
     #[arg(
         long,
         value_name = "URL",
