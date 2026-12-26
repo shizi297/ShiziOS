@@ -1,0 +1,11 @@
+[package]
+name = "arch-address"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+
+[lib]
+name = "arch_address"
+
+[dependencies]
+boot = { workspace = true }

@@ -1,7 +1,7 @@
 use core::alloc::Allocator;
 
-pub(crate) use arch_api::PAGE_SIZE;
-use arch_api::{HhdmAddr, PhysAddr};
+use arch_address::{HhdmAddr, PhysAddr};
+pub(crate) use arch_paging::PAGE_SIZE;
 
 /// 物理地址转 HHDM 地址
 pub(crate) fn phys_to_virt(phys: PhysAddr) -> HhdmAddr {

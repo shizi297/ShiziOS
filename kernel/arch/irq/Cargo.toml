@@ -1,11 +1,8 @@
 [package]
-name = "arch-core"
+name = "arch-irq"
 version = "0.1.0"
 edition = "2024"
 rust-version.workspace = true
 
 [lib]
-name = "arch_core"
-
-[dependencies]
-boot = { workspace = true }
+name = "arch_irq"

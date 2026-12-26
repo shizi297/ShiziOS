@@ -1,4 +1,4 @@
-use arch_api::HhdmAddr;
+use arch_address::HhdmAddr;
 use lf_bitmap::{Bitmap, Zero};
 
 use crate::memory::{PAGE_SIZE, Pfn, phys_from_hhdm_ptr, phys_to_virt, virt_to_phys};

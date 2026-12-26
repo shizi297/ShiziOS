@@ -1,6 +1,16 @@
+#![no_std]
+
 //! 页表与地址翻译接口
 
-use crate::{PhysAddr, VirtAddr};
+extern crate alloc;
+
+use arch_address::{PhysAddr, VirtAddr};
+
+#[cfg(target_arch = "x86_64")]
+mod x86_64;
+
+#[cfg(target_arch = "x86_64")]
+pub use x86_64::{PAGE_SIZE, X86_64MapPlan, X86_64Paging as Paging, X86_64Root, X86_64TlbFlush};
 
 /// 页大小
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

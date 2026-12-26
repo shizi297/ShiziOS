@@ -1,10 +1,13 @@
 [workspace]
 resolver = "2"
 members = [
-    "arch",
-    "arch/api",
-    "arch/core",
-    "arch/x86_64",
+    "arch/address",
+    "arch/paging",
+    "arch/irq",
+    "arch/smp",
+    "arch/serial",
+    "arch/fault",
+    "arch/init",
     "libs/lf-sync",
     "libs/lf-sync-irq",
     "libs/lf-bitmap",
@@ -18,10 +21,13 @@ exclude = ["libs/lf-percpu"]
 rust-version = "1.100.1"
 
 [workspace.dependencies]
-arch = { path = "arch" }
-arch-api = { path = "arch/api" }
-arch-core = { path = "arch/core" }
-arch-x86_64 = { path = "arch/x86_64" }
+arch-address = { path = "arch/address" }
+arch-paging = { path = "arch/paging" }
+arch-irq = { path = "arch/irq" }
+arch-smp = { path = "arch/smp" }
+arch-serial = { path = "arch/serial" }
+arch-fault = { path = "arch/fault" }
+arch-init = { path = "arch/init" }
 lf-sync = { path = "libs/lf-sync" }
 lf-sync-irq = { path = "libs/lf-sync-irq" }
 lf-bitmap = { path = "libs/lf-bitmap" }
@@ -41,8 +47,8 @@ path = "main.rs"
 
 [dependencies]
 boot = { workspace = true }
-arch = { workspace = true }
-arch-api = { workspace = true }
+arch-init = { workspace = true }
+arch-serial = { workspace = true }
 lf-sync = { workspace = true }
 console = { workspace = true }
 mm = { workspace = true }

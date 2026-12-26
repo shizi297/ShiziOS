@@ -1,4 +1,4 @@
-use arch_core::{SmpIrq, SmpIrqMessage, SmpIrqTarget};
+use crate::{SmpIrq, SmpIrqMessage, SmpIrqTarget};
 
 /// x86_64 的跨 CPU 中断发送实现
 pub struct X86_64SmpIrq;

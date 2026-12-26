@@ -1,8 +1,8 @@
 #![no_std]
 #![no_main]
 
-use arch::NS16550_CLOCK;
-use arch_api::{EarlySerial, EarlySerialKind, Serial};
+use arch_init::init;
+use arch_serial::{EarlySerial, EarlySerialKind, NS16550_CLOCK, Serial};
 use boot::BootInfo;
 
 /// 内核入口，由引导协议直接跳转到这里
@@ -36,7 +36,7 @@ fn kmain(info: BootInfo) -> ! {
     console::flavor!("[Kernel] Ehh~?");
     console::flavor!("[Kernel] Am I up?"; "(๑•̀ㅂ•́)و✧");
 
-    let cpu = match arch::init() {
+    let cpu = match init() {
         Some(cpu) => cpu,
         None => panic!("This environment is not supported"),
     };

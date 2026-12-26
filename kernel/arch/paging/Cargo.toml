@@ -1,16 +1,15 @@
 [package]
-name = "arch-x86_64"
+name = "arch-paging"
 version = "0.1.0"
 edition = "2024"
 rust-version.workspace = true
 
 [lib]
-name = "arch_x86_64"
+name = "arch_paging"
 
 [dependencies]
-arch-core = { workspace = true }
+arch-address = { workspace = true }
+arch-irq = { workspace = true }
 boot = { workspace = true }
 lf-sync = { workspace = true }
 x86_64 = { version = "0.15", default-features = false, features = ["instructions"] }
-raw-cpuid = "11.6"
-linkme = "0.3"

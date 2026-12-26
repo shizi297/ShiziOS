@@ -1,0 +1,13 @@
+[package]
+name = "arch-fault"
+version = "0.1.0"
+edition = "2024"
+rust-version.workspace = true
+
+[lib]
+name = "arch_fault"
+
+[dependencies]
+arch-address = { workspace = true }
+linkme = "0.3"
+x86_64 = { version = "0.15", default-features = false, features = ["instructions"] }

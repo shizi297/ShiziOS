@@ -1,3 +1,11 @@
+#![no_std]
+
+#[cfg(target_arch = "x86_64")]
+mod x86_64;
+
+#[cfg(target_arch = "x86_64")]
+pub use x86_64::X86_64SmpIrq as Smp;
+
 /// 内核逻辑 CPU 编号
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct CpuId(pub u32);

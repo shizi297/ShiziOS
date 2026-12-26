@@ -86,7 +86,7 @@ unsafe extern "C" {
 }
 
 /// 返回各向量入口相对表的偏移
-pub(crate) fn entry_table() -> &'static [usize; 256] {
+pub fn entry_table() -> &'static [usize; 256] {
     // SAFETY: irq_entry_table 由下方汇编提供，只读
     unsafe { &irq_entry_table }
 }

@@ -1,4 +1,6 @@
-use arch_core::{CpuSummary, HypervisorKind};
+use crate::{CpuSummary, HypervisorKind};
+use arch_fault::entry_table;
+use arch_paging::X86_64Root;
 use core::mem::{offset_of, size_of};
 use lf_sync::OnceLock;
 use raw_cpuid::{CpuId, Hypervisor};
@@ -12,8 +14,6 @@ use x86_64::instructions::tables::load_tss;
 use x86_64::structures::gdt::{Descriptor, GlobalDescriptorTable, SegmentSelector};
 use x86_64::structures::idt::{Entry, HandlerFunc, InterruptDescriptorTable};
 use x86_64::structures::tss::TaskStateSegment;
-
-use crate::entry;
 
 /// 初始化 CPU 环境和早期 trap
 pub fn init() -> Option<CpuSummary> {
@@ -38,7 +38,7 @@ pub fn init() -> Option<CpuSummary> {
         return None;
     }
 
-    crate::paging::X86_64Root::init_kernel_root();
+    X86_64Root::init_kernel_root();
 
     let hypervisor = cpuid
         .get_hypervisor_info()
@@ -172,7 +172,7 @@ fn load_gdt(selectors: GdtSelectors) {
 /// 用入口表填充 IDT
 fn init_idt() {
     let mut idt = InterruptDescriptorTable::new();
-    let table = entry::entry_table();
+    let table = entry_table();
 
     // SAFETY: IDT 内部就是 256 个 Entry，布局有编译期断言
     let entries = unsafe { idt_entries(&mut idt) };

@@ -1,10 +1,9 @@
 //! x86_64 4 级页表
 
+use crate::{MapError, MapFlags, PageSize, PagingOps, TlbFlush as TlbFlushTrait, Translation};
 use alloc::alloc::{alloc_zeroed, dealloc};
-use arch_core::{
-    IrqSave, MapError, MapFlags, PageSize, PagingOps, PhysAddr, TlbFlush as TlbFlushTrait,
-    Translation, VirtAddr,
-};
+use arch_address::{PhysAddr, VirtAddr};
+use arch_irq::{Irq, IrqSave};
 use core::alloc::Layout;
 use lf_sync::{OnceLock, SpinLock, SpinLockGuard};
 use x86_64::PhysAddr as X64PhysAddr;
@@ -17,8 +16,6 @@ use x86_64::structures::paging::{
     Page, PageSize as X64PageSize, PageTable, PageTableFlags, PageTableIndex, PhysFrame, Size1GiB,
     Size2MiB, Size4KiB,
 };
-
-use crate::irq::X86_64IrqSave;
 
 /// 架构基页大小
 pub const PAGE_SIZE: usize = Size4KiB::SIZE as usize;
@@ -442,7 +439,7 @@ struct X86_64RootGuard<'a> {
 impl Drop for X86_64RootGuard<'_> {
     fn drop(&mut self) {
         drop(self.lock.take());
-        X86_64IrqSave::restore(self.irq_state);
+        Irq::restore(self.irq_state);
     }
 }
 
@@ -533,7 +530,7 @@ impl X86_64Root {
     }
 
     /// 记录引导阶段的内核 root，供创建用户 root 时复制内核半区
-    pub(crate) fn init_kernel_root() {
+    pub fn init_kernel_root() {
         let _ = KERNEL_ROOT.set(Self::current_frame());
     }
 
@@ -546,7 +543,7 @@ impl X86_64Root {
 
     /// 获取 root 锁并关闭本地中断
     fn lock(&self) -> X86_64RootGuard<'_> {
-        let irq_state = X86_64IrqSave::save_and_disable();
+        let irq_state = Irq::save_and_disable();
         let lock = self.lock.lock();
 
         X86_64RootGuard {

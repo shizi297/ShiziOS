@@ -1,4 +1,4 @@
-use arch_core::{EarlySerial, EarlySerialKind, MmioSerial};
+use crate::{EarlySerial, EarlySerialKind, MmioSerial};
 
 /// COM1 的端口基地址
 const COM1_PORT: u16 = 0x3F8;

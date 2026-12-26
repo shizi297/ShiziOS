@@ -1,5 +1,7 @@
 //! 架构无关的物理地址和虚拟地址
 
+#![no_std]
+
 use core::ops::{Add, AddAssign, Sub, SubAssign};
 
 /// 物理地址

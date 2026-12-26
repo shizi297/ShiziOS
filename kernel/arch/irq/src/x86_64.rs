@@ -1,6 +1,6 @@
 use core::arch::asm;
 
-use arch_core::IrqSave;
+use crate::IrqSave;
 
 /// x86_64 的中断状态实现
 pub struct X86_64IrqSave;

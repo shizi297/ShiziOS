@@ -1,11 +1,11 @@
 use core::marker::PhantomData;
 use core::ops::{Deref, DerefMut};
 
-use arch_api::IrqSave;
+use arch_irq::IrqSave;
 use lf_sync::{SpinLock, SpinLockGuard};
 
 #[cfg(target_arch = "x86_64")]
-use arch_api::Irq;
+use arch_irq::Irq;
 
 /// 关中断守卫，析构时恢复
 pub struct IrqGuardCore<A: IrqSave> {
@@ -144,7 +144,7 @@ mod tests {
 
     struct TestIrq;
 
-    impl arch_api::IrqSave for TestIrq {
+    impl arch_irq::IrqSave for TestIrq {
         fn save_and_disable() -> u64 {
             IRQ_SAVE_COUNT.fetch_add(1, Ordering::SeqCst);
             IRQ_ENABLED.swap(false, Ordering::SeqCst) as u64
