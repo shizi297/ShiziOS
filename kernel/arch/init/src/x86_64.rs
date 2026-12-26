@@ -18,23 +18,49 @@ use x86_64::structures::tss::TaskStateSegment;
 /// 初始化 CPU 环境和早期 trap
 pub fn init() -> Option<CpuSummary> {
     let cpuid = CpuId::new();
-    let feature = cpuid.get_feature_info()?;
+    let Some(feature) = cpuid.get_feature_info() else {
+        console::warn!("CPU feature info unavailable");
+        return None;
+    };
 
-    let extended = cpuid.get_extended_feature_info()?;
-    let supported = feature.has_mce()
-        && feature.has_fxsave_fxstor()
-        && feature.has_sse()
-        && feature.has_sse2()
-        && feature.has_xsave()
-        && extended.has_fsgsbase()
-        && extended.has_smep()
-        && extended.has_smap();
+    let Some(extended) = cpuid.get_extended_feature_info() else {
+        console::warn!("CPU extended feature info unavailable");
+        return None;
+    };
+
+    let mut supported = true;
+    let required = [
+        ("mce", feature.has_mce()),
+        ("fxsave", feature.has_fxsave_fxstor()),
+        ("sse", feature.has_sse()),
+        ("sse2", feature.has_sse2()),
+        ("xsave", feature.has_xsave()),
+        ("fsgsbase", extended.has_fsgsbase()),
+    ];
+
+    for (name, present) in required {
+        if !present {
+            console::warn!("missing required CPU feature: {}", name);
+            supported = false;
+        }
+    }
 
     if !supported {
         return None;
     }
 
+    let smep = extended.has_smep();
+    let smap = extended.has_smap();
+
+    if !smep {
+        console::warn!("SMEP unavailable, continuing without SMEP");
+    }
+    if !smap {
+        console::warn!("SMAP unavailable, continuing without SMAP");
+    }
+
     if Cr4::read().contains(Cr4Flags::L5_PAGING) {
+        console::warn!("5-level paging is not supported");
         return None;
     }
 
@@ -73,10 +99,14 @@ pub fn init() -> Option<CpuSummary> {
             | Cr4Flags::OSFXSR
             | Cr4Flags::OSXMMEXCPT_ENABLE
             | Cr4Flags::FSGSBASE
-            | Cr4Flags::OSXSAVE
-            | Cr4Flags::SUPERVISOR_MODE_EXECUTION_PROTECTION
-            | Cr4Flags::SUPERVISOR_MODE_ACCESS_PREVENTION,
+            | Cr4Flags::OSXSAVE,
     );
+    if smep {
+        cr4.insert(Cr4Flags::SUPERVISOR_MODE_EXECUTION_PROTECTION);
+    }
+    if smap {
+        cr4.insert(Cr4Flags::SUPERVISOR_MODE_ACCESS_PREVENTION);
+    }
     // SAFETY: 只改 CR4 控制位，依赖的 CPU 特性已检查
     unsafe {
         Cr4::write(cr4);
@@ -95,6 +125,8 @@ pub fn init() -> Option<CpuSummary> {
         arch: "x86_64",
         hypervisor,
         kvm,
+        smep,
+        smap,
     })
 }
 

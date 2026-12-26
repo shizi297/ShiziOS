@@ -10,6 +10,7 @@ name = "arch_init"
 [dependencies]
 arch-fault = { workspace = true }
 arch-paging = { workspace = true }
+console = { workspace = true }
 lf-sync = { workspace = true }
 raw-cpuid = "11.6"
 x86_64 = { version = "0.15", default-features = false, features = ["instructions"] }
