@@ -3,11 +3,13 @@
 mod address;
 mod fault;
 pub mod irq;
+mod paging;
 pub mod smp_irq;
 
-pub use address::{PhysAddr, VirtAddr};
+pub use address::{HhdmAddr, PhysAddr, VirtAddr};
 pub use fault::{AddressFault, AddressFaultHandler};
 pub use irq::IrqSave;
+pub use paging::{MapError, MapFlags, PageSize, PagingOps, TlbFlush, Translation};
 pub use smp_irq::{CpuId, SmpIrq, SmpIrqMessage, SmpIrqTarget};
 
 /// CPU 虚拟化环境

@@ -1,7 +1,7 @@
-use arch_api::VirtAddr;
+use arch_api::HhdmAddr;
 use lf_bitmap::{Bitmap, Zero};
 
-use crate::memory::{PAGE_SIZE, Pfn, phys_to_virt, virt_to_phys};
+use crate::memory::{PAGE_SIZE, Pfn, phys_from_hhdm_ptr, phys_to_virt, virt_to_phys};
 
 /// 页位图分配器
 pub(crate) struct BlockAllocator {
@@ -17,7 +17,7 @@ impl BlockAllocator {
     /// 分配 pages 个连续页
     ///
     /// 成功时返回 HHDM 直接映射地址
-    pub(crate) fn alloc(&mut self, pages: usize, align: usize) -> Option<VirtAddr> {
+    pub(crate) fn alloc(&mut self, pages: usize, align: usize) -> Option<HhdmAddr> {
         if pages == 0 {
             return None;
         }
@@ -55,8 +55,8 @@ impl BlockAllocator {
     /// 释放 pages 个连续页
     ///
     /// addr 必须来自 alloc，非法释放直接 panic
-    pub(crate) fn free(&mut self, addr: VirtAddr, pages: usize) {
-        // 虚拟地址还原成物理页号
+    pub(crate) fn free(&mut self, addr: HhdmAddr, pages: usize) {
+        // HHDM 地址还原成物理页号
         let phys = virt_to_phys(addr);
         let start = Pfn::from_phys(phys).expect("free: unaligned address");
 
@@ -128,8 +128,7 @@ impl BlockAllocator {
 
     /// 返回位图自身占用的页范围
     pub(crate) fn bitmap_range(&self) -> (Pfn, usize) {
-        let virt = VirtAddr::new(self.bm.as_words().as_ptr() as usize);
-        let phys = virt_to_phys(virt);
+        let phys = phys_from_hhdm_ptr(self.bm.as_words().as_ptr() as *const u8);
         let pages = (self.bm.as_words().len() * 8).div_ceil(PAGE_SIZE);
         (
             Pfn::from_phys(phys).expect("bitmap must be page aligned"),

@@ -34,6 +34,12 @@ pub fn init() -> Option<CpuSummary> {
         return None;
     }
 
+    if Cr4::read().contains(Cr4Flags::L5_PAGING) {
+        return None;
+    }
+
+    crate::paging::X86_64Root::init_kernel_root();
+
     let hypervisor = cpuid
         .get_hypervisor_info()
         .map(|info| match info.identify() {

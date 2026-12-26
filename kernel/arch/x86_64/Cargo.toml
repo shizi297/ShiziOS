@@ -9,6 +9,7 @@ name = "arch_x86_64"
 
 [dependencies]
 arch-core = { workspace = true }
+boot = { workspace = true }
 lf-sync = { workspace = true }
 x86_64 = { version = "0.15", default-features = false, features = ["instructions"] }
 raw-cpuid = "11.6"

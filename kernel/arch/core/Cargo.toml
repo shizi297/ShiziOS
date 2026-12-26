@@ -6,3 +6,6 @@ rust-version.workspace = true
 
 [lib]
 name = "arch_core"
+
+[dependencies]
+boot = { workspace = true }

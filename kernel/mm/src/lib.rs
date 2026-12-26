@@ -16,14 +16,14 @@ use core::alloc::{AllocError, Allocator, Layout};
 use core::cell::UnsafeCell;
 use core::ptr::NonNull;
 
-use arch_api::{PhysAddr, VirtAddr};
+use arch_api::PhysAddr;
 
 use boot::MemoryRegionKind;
 use lf_bitmap::{Bitmap, One};
 
 use block::BlockAllocator;
 
-use crate::memory::{EarlyPageSource, PAGE_SIZE, Pfn, phys_to_virt, virt_to_phys};
+use crate::memory::{EarlyPageSource, PAGE_SIZE, Pfn, phys_from_hhdm_ptr, phys_to_virt};
 
 pub use allocator::{AllocFlags, Anon, File, GlobalAllocator, KernelAllocator, Mmio, Phys};
 
@@ -104,8 +104,7 @@ fn init_bitmap(bm: &mut Bitmap<'static>) -> Option<()> {
     }
 
     // 位图自身位于 usable 区，需要重新标记为占用
-    let virt = VirtAddr::new(bm.as_words().as_ptr() as usize);
-    let phys = virt_to_phys(virt);
+    let phys = phys_from_hhdm_ptr(bm.as_words().as_ptr() as *const u8);
     let bytes = bm.as_words().len() * 8;
     let bitmap_pages = bytes.div_ceil(PAGE_SIZE);
     let start_pfn = Pfn::from_phys(phys)?;
@@ -174,8 +173,10 @@ fn early_allocator(block: BlockAllocator) -> impl EarlyPageSource {
 
             // 用同一布局算回页数
             let pages = layout.size().max(1).div_ceil(PAGE_SIZE);
+            let phys = phys_from_hhdm_ptr(ptr.as_ptr().cast_const());
+            let addr = phys.to_hhdm();
 
-            block.free(VirtAddr::new(ptr.as_ptr() as usize), pages);
+            block.free(addr, pages);
         }
     }
 
@@ -240,8 +241,8 @@ fn buddy_allocator(buddy: buddy::Buddy) -> impl Allocator {
 
         unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
             let order = Self::layout_order(layout).expect("invalid allocation layout");
-            let virt = VirtAddr::new(ptr.as_ptr() as usize);
-            let pfn = Pfn::from_phys(virt_to_phys(virt)).expect("unaligned allocation");
+            let phys = phys_from_hhdm_ptr(ptr.as_ptr().cast_const());
+            let pfn = Pfn::from_phys(phys).expect("unaligned allocation");
 
             // SAFETY: Adapter 独占持有 Buddy
             let buddy = unsafe { &mut *self.buddy.get() };

@@ -1,23 +1,27 @@
 use core::alloc::Allocator;
 
-use arch_api::{PhysAddr, VirtAddr};
+pub(crate) use arch_api::PAGE_SIZE;
+use arch_api::{HhdmAddr, PhysAddr};
 
-/// 物理地址转 HHDM 虚拟地址
-pub(crate) fn phys_to_virt(phys: PhysAddr) -> VirtAddr {
-    let hhdm = VirtAddr::new(boot::info().memory.hhdm_offset as usize);
-    hhdm + phys.as_usize()
+/// 物理地址转 HHDM 地址
+pub(crate) fn phys_to_virt(phys: PhysAddr) -> HhdmAddr {
+    phys.to_hhdm()
 }
 
-/// HHDM 虚拟地址转物理地址
-pub(crate) fn virt_to_phys(virt: VirtAddr) -> PhysAddr {
-    let hhdm = VirtAddr::new(boot::info().memory.hhdm_offset as usize);
-    PhysAddr::new(virt.as_usize() - hhdm.as_usize())
+/// HHDM 地址转物理地址
+pub(crate) fn virt_to_phys(hhdm: HhdmAddr) -> PhysAddr {
+    hhdm.to_phys()
+}
+
+/// 从 HHDM 地址指针取得物理地址
+pub(crate) fn phys_from_hhdm_ptr(ptr: *const u8) -> PhysAddr {
+    let hhdm = boot::info().memory.hhdm_offset as usize;
+
+    PhysAddr::new(ptr as usize - hhdm)
 }
 
 /// 页大小指数
-pub(crate) const PAGE_SHIFT: usize = 12;
-/// 页大小
-pub(crate) const PAGE_SIZE: usize = 1 << PAGE_SHIFT;
+pub(crate) const PAGE_SHIFT: usize = PAGE_SIZE.trailing_zeros() as usize;
 /// 页内偏移掩码
 pub(crate) const PAGE_MASK: usize = PAGE_SIZE - 1;
 
