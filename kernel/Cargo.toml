@@ -1,3 +1,34 @@
+[workspace]
+resolver = "2"
+members = [
+    "arch",
+    "arch/api",
+    "arch/core",
+    "arch/x86_64",
+    "libs/lf-sync",
+    "libs/lf-sync-irq",
+    "libs/lf-bitmap",
+    "boot",
+    "console",
+    "mm",
+]
+exclude = ["libs/lf-percpu"]
+
+[workspace.package]
+rust-version = "1.100.1"
+
+[workspace.dependencies]
+arch = { path = "arch" }
+arch-api = { path = "arch/api" }
+arch-core = { path = "arch/core" }
+arch-x86_64 = { path = "arch/x86_64" }
+lf-sync = { path = "libs/lf-sync" }
+lf-sync-irq = { path = "libs/lf-sync-irq" }
+lf-bitmap = { path = "libs/lf-bitmap" }
+boot = { path = "boot" }
+console = { path = "console" }
+mm = { path = "mm" }
+
 [package]
 name = "kernel"
 version = "26.1.0"

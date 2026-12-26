@@ -2,7 +2,7 @@
 name = "lf-percpu"
 version = "0.1.0"
 edition = "2024"
-rust-version.workspace = true
+rust-version = "1.100.1"
 
 [lib]
 name = "lf_percpu"
