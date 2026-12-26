@@ -28,7 +28,9 @@ pub(crate) fn run<M: ToolScope>(args: &RunArgs, iso: &Path) -> Result<()> {
         .as_ref()
         .with_context(|| format!("arch {arch} has no [qemu] configuration"))?;
 
-    let accel = if args.kvm {
+    let accel = if args.tcg {
+        "tcg"
+    } else if args.kvm {
         if std::env::consts::ARCH != arch {
             bail!("--kvm requires host architecture to match target architecture ({arch})");
         }
@@ -100,6 +102,10 @@ pub(crate) fn run<M: ToolScope>(args: &RunArgs, iso: &Path) -> Result<()> {
         "none",
         "-no-reboot",
     ]);
+
+    if let Some(cmd) = &args.cmd {
+        command.args(cmd.split_whitespace());
+    }
 
     println!(
         "qemu: {} -smp {} -m {} -accel {}",
