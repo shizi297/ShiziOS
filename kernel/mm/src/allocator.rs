@@ -5,7 +5,7 @@ use core::marker::PhantomData;
 use core::mem::size_of;
 use core::ptr::NonNull;
 
-use crate::memory::PAGE_SIZE;
+use crate::memory::{PAGE_SIZE, Pfn, phys_from_hhdm_ptr};
 use crate::page_allocator;
 use crate::slab::{ObjectSize, Slab};
 
@@ -131,7 +131,13 @@ impl KernelAllocator<Phys> {
         if layout.size() <= MAX_SLAB_SIZE {
             SMALL_ALLOCATOR.allocate(layout)
         } else {
-            page_allocator::allocate(layout)
+            let page = page_allocator::alloc(layout)?;
+            let ptr = NonNull::new(page.hhdm().as_mut_ptr::<u8>()).ok_or(AllocError)?;
+            let memory = NonNull::slice_from_raw_parts(ptr, layout.size());
+
+            // 页分配的拥有权转交给内核堆，后续由 free 释放
+            core::mem::forget(page);
+            Ok(memory)
         }
     }
 
@@ -145,8 +151,11 @@ impl KernelAllocator<Phys> {
             // SAFETY: 调用者保证 ptr 来自同一分配器的 alloc，且 layout 与分配时一致
             unsafe { SMALL_ALLOCATOR.deallocate(ptr, layout) };
         } else {
+            let phys = phys_from_hhdm_ptr(ptr.as_ptr().cast_const());
+            let pfn = Pfn::from_phys(phys).expect("unaligned allocation");
+
             // SAFETY: 调用者保证 ptr 来自同一分配器的 alloc，且 layout 与分配时一致
-            unsafe { page_allocator::deallocate(ptr, layout) };
+            unsafe { page_allocator::release(pfn, layout) };
         }
     }
 }

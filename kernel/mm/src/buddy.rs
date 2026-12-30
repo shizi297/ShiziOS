@@ -4,6 +4,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::memory::{EarlyPageSource, Pfn};
+use crate::page_allocator::{OwnedPage, PageAllocator};
 
 /// 页是否允许被释放
 pub(crate) enum MayReturnToFreeList {
@@ -68,7 +69,7 @@ impl Buddy {
     fn allocate_metadata<A: EarlyPageSource>(
         allocator: &A,
         page_count: usize,
-    ) -> Option<(NonNull<PageEntry>, Layout)> {
+    ) -> Option<(NonNull<PageEntry>, OwnedPage, Layout)> {
         if page_count == 0 {
             return None;
         }
@@ -77,8 +78,8 @@ impl Buddy {
         let size = page_count.checked_mul(size_of::<PageEntry>())?;
         let layout = Layout::from_size_align(size, align_of::<PageEntry>()).ok()?;
 
-        let memory = allocator.allocate(layout).ok()?;
-        let ptr = memory.as_ptr() as *mut u8 as *mut PageEntry;
+        let memory = allocator.alloc(layout).ok()?;
+        let ptr = memory.hhdm().as_mut_ptr::<u8>() as *mut PageEntry;
 
         // 构造全部 Free，保证数组里没有未初始化元素
         for pfn in 0..page_count {
@@ -91,7 +92,7 @@ impl Buddy {
             }
         }
 
-        Some((NonNull::new(ptr)?, layout))
+        Some((NonNull::new(ptr)?, memory, layout))
     }
 
     /// 创建物理页 Buddy 分配器
@@ -101,7 +102,7 @@ impl Buddy {
         let page_count = allocator.page_count();
 
         // 元数据占用的页必须在读取 runs 前分配好
-        let (ptr, layout) = match Self::allocate_metadata(&allocator, page_count) {
+        let (ptr, metadata, layout) = match Self::allocate_metadata(&allocator, page_count) {
             Some(metadata) => metadata,
             None => return Err(allocator),
         };
@@ -157,6 +158,25 @@ impl Buddy {
                 }
             }
 
+            // 位图分配器的额外元数据在 Buddy 接管后也可以释放
+            let (start, count) = allocator.meta_range();
+            let usize_start = start.as_usize();
+            let usize_end = usize_start.checked_add(count)?;
+
+            if usize_end > page_count {
+                return None;
+            }
+
+            for pfn in usize_start..usize_end {
+                // SAFETY: 源自身页范围已检查
+                unsafe {
+                    ptr.as_ptr().add(pfn).write(PageEntry::Free {
+                        next: None,
+                        prev: None,
+                    });
+                }
+            }
+
             let mut buddy = Self {
                 entries: ptr,
                 page_count,
@@ -170,17 +190,59 @@ impl Buddy {
         // 初始化失败时释放元数据并还原源分配器
         match result {
             Some(buddy) => {
+                core::mem::forget(metadata);
                 console::info!("Buddy max_order: {}", MAX_ORDER);
                 console::info!("Buddy metadata: {} KiB", layout.size().div_ceil(1024));
                 Ok(buddy)
             }
             None => {
-                // SAFETY: 与 allocate_metadata 使用同一布局
-                unsafe {
-                    allocator.deallocate(ptr.cast(), layout);
-                }
+                // SAFETY: metadata 来自当前早期分配器的 alloc
+                unsafe { allocator.release(metadata.pfn(), layout) };
+                core::mem::forget(metadata);
                 Err(allocator)
             }
+        }
+    }
+
+    /// 增加一段连续页的引用计数
+    pub(crate) fn retain(&mut self, pfn: Pfn, order: usize) {
+        assert!(order <= MAX_ORDER, "retain: invalid order");
+        let pages = 1usize << order;
+        let start = pfn.as_usize();
+        assert!(start & (pages - 1) == 0, "retain: unaligned block");
+        let end = start.checked_add(pages).expect("retain: overflow");
+        assert!(end <= self.page_count, "retain: out of range");
+
+        for current in start..end {
+            // SAFETY: current 在数组范围内
+            let entry = unsafe { &mut *self.entry_mut(current) };
+
+            match entry {
+                PageEntry::Used {
+                    ref_count,
+                    may_return: MayReturnToFreeList::Yes,
+                } => {
+                    ref_count.fetch_add(1, Ordering::AcqRel);
+                }
+                PageEntry::Used {
+                    may_return: MayReturnToFreeList::No,
+                    ..
+                } => panic!("retain: reserved page"),
+                PageEntry::Free { .. } => panic!("retain: page not allocated"),
+            }
+        }
+    }
+
+    /// 查询一页当前持有的引用数
+    pub(crate) fn refcount(&self, pfn: Pfn) -> u32 {
+        assert!(pfn.as_usize() < self.page_count, "refcount: out of range");
+
+        // SAFETY: pfn 在数组范围内
+        let entry = unsafe { &*self.entry(pfn.as_usize()) };
+
+        match entry {
+            PageEntry::Used { ref_count, .. } => ref_count.load(Ordering::Acquire),
+            PageEntry::Free { .. } => panic!("refcount: page not allocated"),
         }
     }
 

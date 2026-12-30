@@ -1,7 +1,7 @@
-use core::alloc::Allocator;
-
 use arch_address::{HhdmAddr, PhysAddr};
 pub(crate) use arch_paging::PAGE_SIZE;
+
+use crate::page_allocator::PageAllocator;
 
 /// 物理地址转 HHDM 地址
 pub(crate) fn phys_to_virt(phys: PhysAddr) -> HhdmAddr {
@@ -22,6 +22,7 @@ pub(crate) fn phys_from_hhdm_ptr(ptr: *const u8) -> PhysAddr {
 
 /// 页大小指数
 pub(crate) const PAGE_SHIFT: usize = PAGE_SIZE.trailing_zeros() as usize;
+
 /// 页内偏移掩码
 pub(crate) const PAGE_MASK: usize = PAGE_SIZE - 1;
 
@@ -75,7 +76,7 @@ mod tests {
 }
 
 /// 启动期页来源
-pub(crate) trait EarlyPageSource: Allocator {
+pub(crate) trait EarlyPageSource: PageAllocator {
     /// 返回连续物理页范围及其是否空闲
     fn runs(&self) -> impl Iterator<Item = (Pfn, usize, bool)>;
 
@@ -84,4 +85,7 @@ pub(crate) trait EarlyPageSource: Allocator {
 
     /// 返回位图自身占用的物理页范围
     fn bitmap_range(&self) -> (Pfn, usize);
+
+    /// 返回早期分配器额外元数据占用的物理页范围
+    fn meta_range(&self) -> (Pfn, usize);
 }

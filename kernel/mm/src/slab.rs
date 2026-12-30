@@ -5,6 +5,7 @@ use core::ptr::{self, NonNull};
 
 use lf_sync_irq::SpinLockIrq;
 
+use crate::memory::{Pfn, phys_from_hhdm_ptr};
 use crate::page_allocator;
 
 /// 一类小对象的槽位大小
@@ -366,8 +367,11 @@ impl<G: ObjectSize> Slab<G> {
     fn allocate_block(&self) -> Result<NonNull<SlabBlockMeta<G>>, AllocError> {
         let layout =
             Layout::from_size_align(Self::BLOCK_SIZE, Self::BLOCK_SIZE).map_err(|_| AllocError)?;
-        let memory = page_allocator::allocate(layout)?;
-        let base = NonNull::new(memory.as_ptr() as *mut u8).ok_or(AllocError)?;
+        let page = page_allocator::alloc(layout)?;
+        let base = NonNull::new(page.hhdm().as_mut_ptr::<u8>()).ok_or(AllocError)?;
+
+        // 页分配的拥有权转交给 slab 块，后续由 free_block 释放
+        core::mem::forget(page);
 
         // SAFETY: base 是满足块布局的页块起点，初始化只写入该块内部
         Ok(unsafe { Self::init_block(base) })
@@ -397,9 +401,11 @@ impl<G: ObjectSize> Slab<G> {
 
         let layout = Layout::from_size_align(Self::BLOCK_SIZE, Self::BLOCK_SIZE)
             .expect("invalid slab block layout");
+        let phys = phys_from_hhdm_ptr(base.as_ptr().cast_const());
+        let pfn = Pfn::from_phys(phys).expect("unaligned slab block");
 
         // SAFETY: block 由页分配器按这个 Layout 分配，且已无引用
-        unsafe { page_allocator::deallocate(base, layout) };
+        unsafe { page_allocator::release(pfn, layout) };
     }
 }
 
