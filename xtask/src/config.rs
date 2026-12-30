@@ -1,23 +1,41 @@
+//! 构建配置读取和更新
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use crate::ConfigArgs;
-use crate::deps::ToolScope;
 use crate::repo_root;
+use crate::write;
+use crate::{ConfigArgs, ConfigOther};
 
+/// 单个目标架构的构建配置
 pub(crate) struct ArchConfig {
+    /// Rust 目标三元组
     pub(crate) triple: String,
+
+    /// 链接脚本路径
     pub(crate) linker: PathBuf,
+
+    /// 额外传给 rustc 的参数
     pub(crate) rustflags: Vec<String>,
+
+    /// QEMU 运行配置
     pub(crate) qemu: Option<QemuConfig>,
 }
 
+/// QEMU 运行配置
 pub(crate) struct QemuConfig {
+    /// QEMU 可执行文件模板
     pub(crate) binary: String,
+
+    /// QEMU machine 类型
     pub(crate) machine: String,
+
+    /// 可选的 CPU 型号
     pub(crate) cpu: Option<String>,
+
+    /// 可选的 RTC 参数
     pub(crate) rtc: Option<String>,
 }
 
@@ -141,7 +159,13 @@ pub(crate) fn read_arch_config(root: &Path, arch: &str) -> Result<ArchConfig> {
     })
 }
 
-pub(crate) fn run<M: ToolScope>(args: ConfigArgs) -> Result<()> {
+/// 读取旧配置中的指定值
+fn old_value<'a>(doc: &'a toml::Value, table: &str, key: &str) -> Option<&'a toml::Value> {
+    doc.get(table).and_then(|value| value.get(key))
+}
+
+/// 读取旧配置并按 `--other` 策略更新 build.toml
+pub(crate) fn run(args: ConfigArgs) -> Result<()> {
     let root = repo_root();
     let requested = args.target;
     let kmsg_slots = args.kmsg_slots;
@@ -149,28 +173,82 @@ pub(crate) fn run<M: ToolScope>(args: ConfigArgs) -> Result<()> {
     let kaomoji = args.log_kaomoji;
     let flavor = args.log_flavor;
     let level = args.log_maxlevel.map(|level| level.as_str().to_string());
+    let path = build_toml_path(&root);
+
+    // 读取旧配置，供 --other=keep 和 target 回退使用
+    let old_doc = fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| toml::from_str::<toml::Value>(&text).ok());
+    let keep = matches!(args.other, ConfigOther::Keep);
+
+    // 显式 target 优先，否则读取旧配置中的架构
     let arch = match requested {
         Some(arch) => arch,
-        None => read_arch(&root).with_context(|| {
-            let available = available_archs(&root);
-            format!(
-                "no architecture selected; pass --target <arch>; available: {}",
-                if available.is_empty() {
-                    "none".to_string()
-                } else {
-                    available.join(", ")
-                }
-            )
-        })?,
+        None => old_doc
+            .as_ref()
+            .and_then(|doc| old_value(doc, "target", "arch"))
+            .and_then(|arch| arch.as_str())
+            .map(str::to_string)
+            .with_context(|| {
+                let available = available_archs(&root);
+                format!(
+                    "no architecture selected; pass --target <arch>; available: {}",
+                    if available.is_empty() {
+                        "none".to_string()
+                    } else {
+                        available.join(", ")
+                    }
+                )
+            })?,
     };
 
     read_arch_config(&root, &arch)?;
 
-    let slots = kmsg_slots.unwrap_or(256);
-    let payload = kmsg_payload.unwrap_or(1024);
-    let kaomoji = kaomoji.unwrap_or(true);
-    let flavor = flavor.unwrap_or(true);
-    let level = level.unwrap_or_else(|| "info".to_string());
+    // keep 模式按字段读取旧值，default 模式返回空值
+    let old_usize = |table: &str, key: &str| -> Option<usize> {
+        if !keep {
+            return None;
+        }
+        old_doc
+            .as_ref()
+            .and_then(|doc| old_value(doc, table, key))
+            .and_then(|value| value.as_integer())
+            .and_then(|value| usize::try_from(value).ok())
+    };
+    let old_bool = |table: &str, key: &str| -> Option<bool> {
+        if !keep {
+            return None;
+        }
+        old_doc
+            .as_ref()
+            .and_then(|doc| old_value(doc, table, key))
+            .and_then(|value| value.as_bool())
+    };
+    let old_string = |table: &str, key: &str| -> Option<String> {
+        if !keep {
+            return None;
+        }
+        old_doc
+            .as_ref()
+            .and_then(|doc| old_value(doc, table, key))
+            .and_then(|value| value.as_str())
+            .map(str::to_string)
+    };
+
+    // 显式参数优先，其次是旧配置，最后是默认值
+    let slots = kmsg_slots
+        .or_else(|| old_usize("kmsg", "slots"))
+        .unwrap_or(256);
+    let payload = kmsg_payload
+        .or_else(|| old_usize("kmsg", "payload"))
+        .unwrap_or(1024);
+    let kaomoji = kaomoji
+        .or_else(|| old_bool("log", "kaomoji"))
+        .unwrap_or(true);
+    let flavor = flavor.or_else(|| old_bool("log", "flavor")).unwrap_or(true);
+    let level = level
+        .or_else(|| old_string("log", "maxlevel"))
+        .unwrap_or_else(|| "info".to_string());
 
     if !matches!(
         level.as_str(),
@@ -190,14 +268,14 @@ pub(crate) fn run<M: ToolScope>(args: ConfigArgs) -> Result<()> {
         bail!("kmsg payload must be nonzero");
     }
 
-    let path = build_toml_path(&root);
-    fs::write(
+    write::string(
         &path,
-        format!(
+        &format!(
             "[target]\narch = \"{arch}\"\n\n[kmsg]\nslots = {slots}\npayload = {payload}\n\n[log]\nkaomoji = {kaomoji}\nflavor = {flavor}\nmaxlevel = \"{level}\"\n"
         ),
     )
     .with_context(|| format!("write {}", path.display()))?;
+
     println!("arch = {arch}");
     println!("kmsg slots = {slots}");
     println!("kmsg payload = {payload}");
@@ -205,6 +283,5 @@ pub(crate) fn run<M: ToolScope>(args: ConfigArgs) -> Result<()> {
     println!("kaomoji = {kaomoji}");
     println!("flavor = {flavor}");
     println!("maxlevel = {level}");
-    let _ = std::marker::PhantomData::<M>;
     Ok(())
 }

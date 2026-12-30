@@ -1,3 +1,5 @@
+//! ISO 构建和构建缓存
+
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -6,14 +8,19 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
-use crate::deps::ToolScope;
-use crate::download::{LimineFiles, hex_lower, sha256_file};
+use crate::cache::Cache;
+use crate::download::{hex_lower, sha256_file};
+use crate::write;
 
+/// ISO 构建缓存的头部
 const CACHE_HEADER: &str = "ShiziOS xtask cache";
+
+/// ISO 构建缓存的格式版本
 const CACHE_VERSION: &str = "versions 1";
 
-pub(crate) fn xorriso_tool<M: ToolScope>() -> Command {
-    cmd!("xorriso")
+/// 构造 xorriso 命令并登记依赖
+pub(crate) fn xorriso_tool() -> Result<Command> {
+    cmd!("make", "xorriso")
 }
 
 fn limine_conf_path() -> PathBuf {
@@ -39,16 +46,24 @@ fn hash_files(paths: &[&Path]) -> Result<String> {
     Ok(hex_lower(&hasher.finalize()))
 }
 
+/// ISO 构建缓存的输入哈希
 struct CacheData {
+    /// 内核文件哈希
     kernel: String,
+
+    /// Limine 文件哈希
     limine: String,
+
+    /// limine.conf 哈希
     limine_conf: String,
 }
 
+/// 读取 ISO 构建缓存
 fn read_cache(path: &Path) -> Option<CacheData> {
     let text = fs::read_to_string(path).ok()?;
     let mut lines = text.lines();
 
+    // 头部或版本不匹配时视为没有缓存
     if lines.next()? != CACHE_HEADER || lines.next()? != CACHE_VERSION {
         return None;
     }
@@ -57,6 +72,7 @@ fn read_cache(path: &Path) -> Option<CacheData> {
     let mut limine = None;
     let mut limine_conf = None;
 
+    // 按行解析缓存的输入哈希
     for line in lines {
         let Some((key, value)) = line.split_once(':') else {
             continue;
@@ -77,40 +93,35 @@ fn read_cache(path: &Path) -> Option<CacheData> {
     })
 }
 
+/// 写入 ISO 构建缓存
 fn write_cache(path: &Path, data: &CacheData) -> Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    let temp = path.with_extension("cache.tmp");
-    fs::write(
-        &temp,
-        format!(
+    write::string(
+        path,
+        &format!(
             "{CACHE_HEADER}\n{CACHE_VERSION}\nkernel: {}\nlimine: {}\nlimine.conf: {}\n",
             data.kernel, data.limine, data.limine_conf
         ),
     )
-    .with_context(|| format!("write {}", temp.display()))?;
-
-    if path.exists() {
-        fs::remove_file(path).with_context(|| format!("remove {}", path.display()))?;
-    }
-    fs::rename(&temp, path).with_context(|| format!("rename {}", path.display()))?;
-    Ok(())
+    .with_context(|| format!("write {}", path.display()))
 }
 
-pub(crate) fn build<M: ToolScope>(
+/// 构建或复用启动 ISO
+pub(crate) fn build(
     root: &Path,
     kernel: &Path,
-    limine: &LimineFiles,
+    cd_bin: &Path,
+    bootx64: &Path,
     force: bool,
 ) -> Result<PathBuf> {
     let conf = limine_conf_path();
     let kernel_hash = sha256_file(kernel)?;
-    let limine_hash = hash_files(&[&limine.cd_bin, &limine.bootx64])?;
+    let limine_hash = hash_files(&[cd_bin, bootx64])?;
     let conf_hash = sha256_file(&conf)?;
-    let cache_path = root.join("build/cache/build.cache");
+    let cache = Cache::new(root).build("iso");
+    let cache_path = cache.dir().join("build.cache");
     let iso = root.join("build/shizios.iso");
 
+    // 输入哈希和现有 ISO 都匹配时跳过重建
     if !force {
         if let Some(cache) = read_cache(&cache_path) {
             if cache.kernel == kernel_hash
@@ -127,6 +138,7 @@ pub(crate) fn build<M: ToolScope>(
 
     let image = root.join("build/image");
 
+    // 重建镜像目录，并从缓存复制启动文件
     if image.exists() {
         fs::remove_dir_all(&image).with_context(|| format!("remove {}", image.display()))?;
     }
@@ -138,15 +150,16 @@ pub(crate) fn build<M: ToolScope>(
         .with_context(|| format!("copy {}", conf.display()))?;
     fs::copy(kernel, image.join("shizios/kernel.elf"))
         .with_context(|| format!("copy {}", kernel.display()))?;
-    fs::copy(&limine.cd_bin, image.join("boot/limine/limine-uefi-cd.bin"))
-        .with_context(|| format!("copy {}", limine.cd_bin.display()))?;
-    fs::copy(&limine.bootx64, image.join("EFI/BOOT/BOOTX64.EFI"))
-        .with_context(|| format!("copy {}", limine.bootx64.display()))?;
+    fs::copy(cd_bin, image.join("boot/limine/limine-uefi-cd.bin"))
+        .with_context(|| format!("copy {}", cd_bin.display()))?;
+    fs::copy(bootx64, image.join("EFI/BOOT/BOOTX64.EFI"))
+        .with_context(|| format!("copy {}", bootx64.display()))?;
 
+    // 生成 ISO 后再写入新的缓存
     if iso.exists() {
         fs::remove_file(&iso).with_context(|| format!("remove {}", iso.display()))?;
     }
-    let status = xorriso_tool::<M>()
+    let status = xorriso_tool()?
         .args([
             "-as",
             "mkisofs",

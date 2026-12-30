@@ -3,35 +3,42 @@ use std::process::{Command, Stdio};
 
 use anyhow::{Context, Result, bail};
 
+use crate::cache::Cache;
 use crate::config::{ArchConfig, read_arch, read_arch_config};
-use crate::deps::ToolScope;
-use crate::download;
 use crate::iso;
 use crate::repo_root;
 
-pub(crate) fn cargo_tool<M: ToolScope>() -> Command {
-    cmd!("cargo")
+/// 构造 cargo 命令并登记依赖
+pub(crate) fn cargo_tool() -> Result<Command> {
+    cmd!("make", "cargo")
 }
 
-pub(crate) fn register_make<M: ToolScope>() {
-    let _ = cargo_tool::<M>();
-    let _ = iso::xorriso_tool::<M>();
-}
-
-pub(crate) fn boot<M: ToolScope>(force: bool) -> Result<PathBuf> {
+/// 构建内核和启动 ISO
+pub(crate) fn boot(force: bool) -> Result<PathBuf> {
     let root = repo_root();
     let arch = read_arch(&root)?;
     let config = read_arch_config(&root, &arch)?;
     println!("target: {arch} ({})", config.triple);
 
-    let kernel = build_kernel::<M>(&root, &config)?;
+    // 先构建内核，再从缓存中取 Limine 启动文件
+    let kernel = build_kernel(&root, &config)?;
     println!("kernel: {}", kernel.display());
 
-    let limine = download::limine_files(&root)?;
-    iso::build::<M>(&root, &kernel, &limine, force)
+    let limine = Cache::new(&root).resource("limine");
+    let cd_bin = limine
+        .use_dir()
+        .join("limine-binary")
+        .join("limine-uefi-cd.bin");
+    let bootx64 = limine.use_dir().join("limine-binary").join("BOOTX64.EFI");
+    if !cd_bin.is_file() || !bootx64.is_file() {
+        bail!("Limine cache missing; run `cargo xtask update limine` first");
+    }
+
+    iso::build(&root, &kernel, &cd_bin, &bootx64, force)
 }
 
-pub(crate) fn build_kernel<M: ToolScope>(root: &Path, config: &ArchConfig) -> Result<PathBuf> {
+/// 构建目标架构的内核二进制
+pub(crate) fn build_kernel(root: &Path, config: &ArchConfig) -> Result<PathBuf> {
     let dir = root.join("kernel");
 
     if !dir.exists() {
@@ -44,12 +51,13 @@ pub(crate) fn build_kernel<M: ToolScope>(root: &Path, config: &ArchConfig) -> Re
         bail!("linker script not found: {}", linker.display());
     }
 
+    // 将 linker 脚本和路径重映射参数传入 rustc
     let mut rustflags = config.rustflags.clone();
     rustflags.push("-C".to_string());
     rustflags.push(format!("link-arg=-T{}", linker.display()));
     rustflags.push(format!("--remap-path-prefix={}=src/", root.display()));
 
-    let output = cargo_tool::<M>()
+    let output = cargo_tool()?
         .current_dir(&dir)
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", rustflags.join("\x1f"))
@@ -67,6 +75,7 @@ pub(crate) fn build_kernel<M: ToolScope>(root: &Path, config: &ArchConfig) -> Re
         bail!("cargo build failed: {}", output.status);
     }
 
+    // 从 cargo 的 JSON 输出中收集所有二进制产物
     let mut binaries = Vec::new();
 
     for line in String::from_utf8_lossy(&output.stdout).lines() {
