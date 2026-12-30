@@ -183,12 +183,12 @@ fn early_allocator(block: BlockAllocator) -> impl EarlyPageSource {
             unsafe { OwnedPage::from_pfn(pfn, layout) }
         }
 
-        unsafe fn release(&self, pfn: Pfn, layout: Layout) {
+        unsafe fn release(&self, page: &OwnedPage) {
             // SAFETY: Adapter 独占持有 BlockAllocator
             let block = unsafe { &mut *self.block.get() };
-            let pages = Self::layout_pages(layout);
+            let pages = Self::layout_pages(page.layout());
 
-            block.release(pfn, pages);
+            block.release(page.pfn(), pages);
         }
 
         fn refcount(&self, pfn: Pfn, _layout: Layout) -> u32 {
@@ -271,12 +271,12 @@ fn buddy_allocator(buddy: buddy::Buddy) -> impl PageAllocator {
             unsafe { OwnedPage::from_pfn(pfn, layout) }
         }
 
-        unsafe fn release(&self, pfn: Pfn, layout: Layout) {
-            let order = Self::layout_order(layout).expect("invalid allocation layout");
+        unsafe fn release(&self, page: &OwnedPage) {
+            let order = Self::layout_order(page.layout()).expect("invalid allocation layout");
 
             // SAFETY: Adapter 独占持有 Buddy
             let buddy = unsafe { &mut *self.buddy.get() };
-            buddy.free(pfn, order);
+            buddy.free(page.pfn(), order);
         }
 
         fn refcount(&self, pfn: Pfn, _layout: Layout) -> u32 {

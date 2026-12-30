@@ -26,10 +26,11 @@ pub(crate) trait PageAllocator {
     ///
     /// # Safety
     ///
-    /// `pfn` 必须来自同一页分配器的一次有效分配，且调用者持有一份引用
-    unsafe fn release(&self, pfn: Pfn, layout: Layout);
+    /// `page` 必须来自同一页分配器，且当前持有一份有效引用
+    unsafe fn release(&self, page: &OwnedPage);
 
     /// 返回该分配当前持有的引用数
+    #[allow(dead_code)]
     fn refcount(&self, pfn: Pfn, layout: Layout) -> u32;
 }
 
@@ -55,6 +56,11 @@ impl OwnedPage {
         phys_to_virt(self.phys())
     }
 
+    /// 分配范围
+    pub(crate) fn layout(&self) -> Layout {
+        self.layout
+    }
+
     /// 接管一份已经存在的引用
     ///
     /// # Safety
@@ -76,8 +82,7 @@ impl Clone for OwnedPage {
 
 impl Drop for OwnedPage {
     fn drop(&mut self) {
-        // SAFETY: 当前对象持有一份有效引用
-        unsafe { release(self.start, self.layout) };
+        release(self);
     }
 }
 
@@ -127,22 +132,19 @@ pub(crate) unsafe fn retain(pfn: Pfn, layout: Layout) -> OwnedPage {
 }
 
 /// 通过全局页分配器释放一份页引用
-///
-/// # Safety
-///
-/// `pfn` 和 `layout` 必须描述一次有效分配，且调用者持有一份引用
-pub(crate) unsafe fn release(pfn: Pfn, layout: Layout) {
+fn release(page: &OwnedPage) {
     let Some(allocator) = PAGE_ALLOCATOR.get() else {
         panic!("page allocator not initialized");
     };
 
     let guard = allocator.lock();
 
-    // SAFETY: 调用者保证这是一份有效引用
-    unsafe { guard.0.release(pfn, layout) };
+    // SAFETY: OwnedPage 持有一份有效引用
+    unsafe { guard.0.release(page) };
 }
 
 /// 查询一份页引用当前的数量
+#[allow(dead_code)]
 pub(crate) fn refcount(pfn: Pfn, layout: Layout) -> u32 {
     let Some(allocator) = PAGE_ALLOCATOR.get() else {
         panic!("page allocator not initialized");

@@ -4,7 +4,7 @@ use core::ptr::NonNull;
 use core::sync::atomic::{AtomicU32, Ordering};
 
 use crate::memory::{EarlyPageSource, Pfn};
-use crate::page_allocator::{OwnedPage, PageAllocator};
+use crate::page_allocator::OwnedPage;
 
 /// 页是否允许被释放
 pub(crate) enum MayReturnToFreeList {
@@ -197,7 +197,7 @@ impl Buddy {
             }
             None => {
                 // SAFETY: metadata 来自当前早期分配器的 alloc
-                unsafe { allocator.release(metadata.pfn(), layout) };
+                unsafe { allocator.release(&metadata) };
                 core::mem::forget(metadata);
                 Err(allocator)
             }
@@ -234,6 +234,7 @@ impl Buddy {
     }
 
     /// 查询一页当前持有的引用数
+    #[allow(dead_code)]
     pub(crate) fn refcount(&self, pfn: Pfn) -> u32 {
         assert!(pfn.as_usize() < self.page_count, "refcount: out of range");
 

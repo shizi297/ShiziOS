@@ -9,6 +9,7 @@ pub(crate) fn phys_to_virt(phys: PhysAddr) -> HhdmAddr {
 }
 
 /// HHDM 地址转物理地址
+#[allow(dead_code)]
 pub(crate) fn virt_to_phys(hhdm: HhdmAddr) -> PhysAddr {
     hhdm.to_phys()
 }

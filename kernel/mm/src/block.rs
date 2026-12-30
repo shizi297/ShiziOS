@@ -164,6 +164,7 @@ impl BlockAllocator {
     }
 
     /// 查询一页的引用计数
+    #[allow(dead_code)]
     pub(crate) fn refcount(&self, pfn: Pfn) -> u32 {
         let pfn = pfn.as_usize();
 

@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr::NonNull;
 
 use crate::memory::{PAGE_SIZE, Pfn, phys_from_hhdm_ptr};
-use crate::page_allocator;
+use crate::page_allocator::{self, OwnedPage};
 use crate::slab::{ObjectSize, Slab};
 
 const MIN_SLAB_SIZE: usize = 16;
@@ -154,8 +154,9 @@ impl KernelAllocator<Phys> {
             let phys = phys_from_hhdm_ptr(ptr.as_ptr().cast_const());
             let pfn = Pfn::from_phys(phys).expect("unaligned allocation");
 
-            // SAFETY: 调用者保证 ptr 来自同一分配器的 alloc，且 layout 与分配时一致
-            unsafe { page_allocator::release(pfn, layout) };
+            // SAFETY: 调用者保证 ptr 对应一份仍然有效的页分配
+            let page = unsafe { OwnedPage::from_pfn(pfn, layout) };
+            drop(page);
         }
     }
 }

@@ -6,7 +6,7 @@ use core::ptr::{self, NonNull};
 use lf_sync_irq::SpinLockIrq;
 
 use crate::memory::{Pfn, phys_from_hhdm_ptr};
-use crate::page_allocator;
+use crate::page_allocator::{self, OwnedPage};
 
 /// 一类小对象的槽位大小
 pub(crate) trait ObjectSize {
@@ -405,7 +405,8 @@ impl<G: ObjectSize> Slab<G> {
         let pfn = Pfn::from_phys(phys).expect("unaligned slab block");
 
         // SAFETY: block 由页分配器按这个 Layout 分配，且已无引用
-        unsafe { page_allocator::release(pfn, layout) };
+        let page = unsafe { OwnedPage::from_pfn(pfn, layout) };
+        drop(page);
     }
 }
 
