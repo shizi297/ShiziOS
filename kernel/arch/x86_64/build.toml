@@ -7,9 +7,3 @@ rustflags = [
     "-C", "link-arg=--gc-sections",
     "-C", "codegen-units=1",
 ]
-
-[qemu]
-binary = "qemu-system-<arch>"
-machine = "q35"
-cpu = "max"
-rtc = "clock=host,driftfix=slew"

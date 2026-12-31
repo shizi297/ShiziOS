@@ -95,7 +95,8 @@ impl Resource for Ovmf {
     }
 
     fn is_complete(&self, use_dir: &Path) -> bool {
-        find_x64_file(use_dir, "code.fd").is_ok() && find_x64_file(use_dir, "vars.fd").is_ok()
+        find_ovmf_file(use_dir, "x86_64", "code.fd").is_ok()
+            && find_ovmf_file(use_dir, "x86_64", "vars.fd").is_ok()
     }
 }
 
@@ -322,12 +323,16 @@ fn find_program(name: &str) -> Option<PathBuf> {
     None
 }
 
-/// 在解压目录中查找 x64 文件
-pub(crate) fn find_x64_file(dir: &Path, file_name: &str) -> Result<PathBuf> {
-    let wanted = Path::new("x64").join(file_name);
+/// 在解压目录中查找指定架构的 OVMF 文件
+pub(crate) fn find_ovmf_file(dir: &Path, arch: &str, file_name: &str) -> Result<PathBuf> {
+    let arch_dir = match arch {
+        "x86_64" => "x64",
+        other => bail!("OVMF boot is not supported for architecture {other}"),
+    };
+    let wanted = Path::new(arch_dir).join(file_name);
     let mut stack = vec![dir.to_path_buf()];
 
-    // 递归查找以 `x64/<file_name>` 结尾的文件
+    // 递归查找以 `<arch_dir>/<file_name>` 结尾的文件
     while let Some(current) = stack.pop() {
         for entry in fs::read_dir(&current)
             .with_context(|| format!("read directory {}", current.display()))?
@@ -342,5 +347,8 @@ pub(crate) fn find_x64_file(dir: &Path, file_name: &str) -> Result<PathBuf> {
             }
         }
     }
-    bail!("{file_name} not found under {}", dir.display())
+    bail!(
+        "{file_name} not found under {}; run `cargo xtask update ovmf` first",
+        dir.display()
+    )
 }

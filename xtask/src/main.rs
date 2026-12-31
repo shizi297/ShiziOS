@@ -149,6 +149,10 @@ struct ConfigArgs {
     #[arg(long, help = "Maximum kmsg payload size")]
     kmsg_payload: Option<usize>,
 
+    /// 构建 profile
+    #[arg(long, value_enum, help = "Build profile")]
+    profile: Option<config::BuildProfile>,
+
     /// 启用颜文字
     #[arg(long, help = "Enable kaomoji")]
     log_kaomoji: Option<bool>,

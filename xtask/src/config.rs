@@ -4,10 +4,40 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use clap::ValueEnum;
 
 use crate::repo_root;
 use crate::write;
 use crate::{ConfigArgs, ConfigOther};
+
+/// 内核构建 profile
+#[derive(Clone, Copy, ValueEnum)]
+pub(crate) enum BuildProfile {
+    /// 调试构建
+    Debug,
+
+    /// 发布构建
+    Release,
+}
+
+impl BuildProfile {
+    /// 返回配置文件和命令行使用的名称
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Debug => "debug",
+            Self::Release => "release",
+        }
+    }
+
+    /// 解析构建 profile 名称
+    fn parse(value: &str) -> Result<Self> {
+        match value {
+            "debug" => Ok(Self::Debug),
+            "release" => Ok(Self::Release),
+            _ => bail!("build profile must be debug or release"),
+        }
+    }
+}
 
 /// 单个目标架构的构建配置
 pub(crate) struct ArchConfig {
@@ -19,24 +49,6 @@ pub(crate) struct ArchConfig {
 
     /// 额外传给 rustc 的参数
     pub(crate) rustflags: Vec<String>,
-
-    /// QEMU 运行配置
-    pub(crate) qemu: Option<QemuConfig>,
-}
-
-/// QEMU 运行配置
-pub(crate) struct QemuConfig {
-    /// QEMU 可执行文件模板
-    pub(crate) binary: String,
-
-    /// QEMU machine 类型
-    pub(crate) machine: String,
-
-    /// 可选的 CPU 型号
-    pub(crate) cpu: Option<String>,
-
-    /// 可选的 RTC 参数
-    pub(crate) rtc: Option<String>,
 }
 
 pub(crate) fn build_toml_path(root: &Path) -> PathBuf {
@@ -81,6 +93,23 @@ pub(crate) fn read_arch(root: &Path) -> Result<String> {
         .with_context(|| format!("{} has no [target].arch", path.display()))
 }
 
+/// 读取根目录配置中的内核构建 profile，默认使用 debug
+pub(crate) fn read_profile(root: &Path) -> Result<BuildProfile> {
+    let path = build_toml_path(root);
+    let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+    let doc: toml::Value =
+        toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
+    let Some(value) = doc.get("build").and_then(|build| build.get("profile")) else {
+        return Ok(BuildProfile::Debug);
+    };
+    let value = value
+        .as_str()
+        .with_context(|| format!("{} [build].profile must be a string", path.display()))?;
+
+    BuildProfile::parse(value)
+        .with_context(|| format!("{} [build].profile is invalid", path.display()))
+}
+
 pub(crate) fn read_arch_config(root: &Path, arch: &str) -> Result<ArchConfig> {
     let path = arch_config_path(root, arch);
     let text = fs::read_to_string(&path).with_context(|| {
@@ -121,42 +150,35 @@ pub(crate) fn read_arch_config(root: &Path, arch: &str) -> Result<ArchConfig> {
         })
         .collect::<Result<Vec<_>>>()?;
 
-    let qemu = doc
-        .get("qemu")
-        .map(|table| -> Result<QemuConfig> {
-            let binary = table
-                .get("binary")
-                .and_then(|value| value.as_str())
-                .with_context(|| format!("{} [qemu] has no binary", path.display()))?
-                .to_string();
-            let machine = table
-                .get("machine")
-                .and_then(|value| value.as_str())
-                .with_context(|| format!("{} [qemu] has no machine", path.display()))?
-                .to_string();
-            let cpu = table
-                .get("cpu")
-                .and_then(|value| value.as_str())
-                .map(str::to_string);
-            let rtc = table
-                .get("rtc")
-                .and_then(|value| value.as_str())
-                .map(str::to_string);
-            Ok(QemuConfig {
-                binary,
-                machine,
-                cpu,
-                rtc,
-            })
-        })
-        .transpose()?;
-
     Ok(ArchConfig {
         triple,
         linker: PathBuf::from(linker),
         rustflags,
-        qemu,
     })
+}
+
+/// 读取根目录 qemu.toml 中指定架构的 QEMU 参数
+pub(crate) fn read_qemu_args(root: &Path, arch: &str) -> Result<Vec<String>> {
+    let path = root.join("qemu.toml");
+    let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
+    let doc: toml::Value =
+        toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
+    let table = doc
+        .get(arch)
+        .and_then(|value| value.as_table())
+        .with_context(|| format!("{} has no [{arch}] table", path.display()))?;
+
+    let mut args = Vec::new();
+
+    for (key, value) in table {
+        let value = value
+            .as_str()
+            .with_context(|| format!("{} [{arch}].{key} must be a string", path.display()))?;
+        args.push(format!("-{key}"));
+        args.push(value.to_string());
+    }
+
+    Ok(args)
 }
 
 /// 读取旧配置中的指定值
@@ -173,6 +195,7 @@ pub(crate) fn run(args: ConfigArgs) -> Result<()> {
     let kaomoji = args.log_kaomoji;
     let flavor = args.log_flavor;
     let level = args.log_maxlevel.map(|level| level.as_str().to_string());
+    let profile = args.profile;
     let path = build_toml_path(&root);
 
     // 读取旧配置，供 --other=keep 和 target 回退使用
@@ -249,6 +272,13 @@ pub(crate) fn run(args: ConfigArgs) -> Result<()> {
     let level = level
         .or_else(|| old_string("log", "maxlevel"))
         .unwrap_or_else(|| "info".to_string());
+    let profile = match profile {
+        Some(profile) => profile,
+        None => old_string("build", "profile")
+            .map(|value| BuildProfile::parse(&value))
+            .transpose()?
+            .unwrap_or(BuildProfile::Debug),
+    };
 
     if !matches!(
         level.as_str(),
@@ -268,15 +298,18 @@ pub(crate) fn run(args: ConfigArgs) -> Result<()> {
         bail!("kmsg payload must be nonzero");
     }
 
+    let profile_name = profile.as_str();
+
     write::string(
         &path,
         &format!(
-            "[target]\narch = \"{arch}\"\n\n[kmsg]\nslots = {slots}\npayload = {payload}\n\n[log]\nkaomoji = {kaomoji}\nflavor = {flavor}\nmaxlevel = \"{level}\"\n"
+            "[target]\narch = \"{arch}\"\n\n[build]\nprofile = \"{profile_name}\"\n\n[kmsg]\nslots = {slots}\npayload = {payload}\n\n[log]\nkaomoji = {kaomoji}\nflavor = {flavor}\nmaxlevel = \"{level}\"\n"
         ),
     )
     .with_context(|| format!("write {}", path.display()))?;
 
     println!("arch = {arch}");
+    println!("profile = {profile_name}");
     println!("kmsg slots = {slots}");
     println!("kmsg payload = {payload}");
     println!("kmsg buffer = {total} bytes");

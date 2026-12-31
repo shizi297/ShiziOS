@@ -1,0 +1,4 @@
+[x86_64]
+machine = "q35"
+cpu = "max"
+rtc = "clock=host,driftfix=slew"

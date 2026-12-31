@@ -5,53 +5,25 @@ use anyhow::{Context, Result, bail};
 
 use crate::RunArgs;
 use crate::cache::Cache;
-use crate::config::{read_arch, read_arch_config};
-use crate::deps::{Binding, render_template};
+use crate::config::{read_arch, read_qemu_args};
 use crate::repo_root;
 use crate::resource;
-
-/// QEMU 命令模板的架构占位符绑定
-static QEMU_BINDINGS: &[Binding] = &[Binding {
-    name: "<arch>",
-    resolve: qemu_arch,
-}];
 
 /// 读取当前目标架构
 fn qemu_arch() -> Result<String> {
     read_arch(&repo_root())
 }
 
-/// 从架构配置生成当前 QEMU 可执行文件名
-fn qemu_current() -> Result<String> {
-    let root = repo_root();
-    let arch = read_arch(&root)?;
-    let config = read_arch_config(&root, &arch)?;
-    let qemu = config
-        .qemu
-        .as_ref()
-        .with_context(|| format!("arch {arch} has no [qemu] configuration"))?;
-    render_template(&qemu.binary, QEMU_BINDINGS)
-}
-
 /// 构造 QEMU 命令并登记依赖
 fn qemu_tool() -> Result<std::process::Command> {
-    cmd!(
-        "run",
-        "qemu-system-<arch>",
-        "<arch>" = qemu_arch,
-        current = qemu_current,
-    )
+    cmd!("run", "qemu-system-<arch>", "<arch>" = qemu_arch,)
 }
 
 /// 使用给定 ISO 启动 QEMU
 pub(crate) fn run(args: &RunArgs, iso: &Path) -> Result<()> {
     let root = repo_root();
     let arch = read_arch(&root)?;
-    let config = crate::config::read_arch_config(&root, &arch)?;
-    let qemu = config
-        .qemu
-        .as_ref()
-        .with_context(|| format!("arch {arch} has no [qemu] configuration"))?;
+    let qemu_args = read_qemu_args(&root, &arch)?;
 
     let accel = if args.tcg {
         "tcg"
@@ -74,33 +46,16 @@ pub(crate) fn run(args: &RunArgs, iso: &Path) -> Result<()> {
         bail!("ISO file not found: {}", iso.display());
     }
 
-    // 程序名和参数都来自架构配置
-    let qemu_program = qemu_current()?;
+    let qemu_program = format!("qemu-system-{arch}");
     let mut command = qemu_tool()?;
-    command.args([
-        "-machine",
-        &qemu.machine,
-        "-smp",
-        &args.smp,
-        "-m",
-        &args.mem,
-    ]);
-
-    if let Some(cpu) = &qemu.cpu {
-        command.args(["-cpu", cpu]);
-    }
+    command.args(["-smp", &args.smp, "-m", &args.mem]);
+    command.args(&qemu_args);
 
     command.args(["-accel", accel]);
 
-    if let Some(rtc) = &qemu.rtc {
-        command.args(["-rtc", rtc]);
-    }
-
     let ovmf = Cache::new(&root).resource("ovmf");
-    let firmware_code = resource::find_x64_file(&ovmf.use_dir(), "code.fd")
-        .context("OVMF cache missing; run `cargo xtask update ovmf` first")?;
-    let firmware_vars = resource::find_x64_file(&ovmf.use_dir(), "vars.fd")
-        .context("OVMF cache missing; run `cargo xtask update ovmf` first")?;
+    let firmware_code = resource::find_ovmf_file(&ovmf.use_dir(), &arch, "code.fd")?;
+    let firmware_vars = resource::find_ovmf_file(&ovmf.use_dir(), &arch, "vars.fd")?;
 
     // QEMU 使用可写的 vars 副本，原始缓存文件保持不变
     let vars_dir = root.join("build/qemu");
