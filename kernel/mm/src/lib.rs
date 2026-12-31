@@ -25,7 +25,9 @@ use block::BlockAllocator;
 use crate::memory::{EarlyPageSource, PAGE_SIZE, Pfn, phys_from_hhdm_ptr, phys_to_virt};
 use crate::page_allocator::{OwnedPage, PageAllocator};
 
-pub use allocator::{AllocFlags, Anon, File, GlobalAllocator, KernelAllocator, Mmio, Phys};
+pub use allocator::{
+    AllocFlags, Anon, File, GlobalAllocator, KernelAllocator, Mmio, Phys, PhysAllocation,
+};
 
 /// 遍历引导信息内存映射，仅返回标记为 Usable 的可用物理内存区域，产出 (base, length)
 fn usable_regions() -> impl Iterator<Item = (PhysAddr, usize)> {
@@ -332,20 +334,20 @@ pub fn init() -> Option<()> {
 
     console::flavor!("Memblock's hard at work!"; ">𖥦<");
 
-    let allocator: &'static dyn PageAllocator =
-        buddy::Buddy::new(early_allocator(block)).map_or_else(
-        |early| {
-            console::warn!("Buddy initialization failed"; "Buddy's having a bad day...");
-            console::info!("selected early allocator");
-            console::flavor!("[Early] Oh... me?"; "₌᳐⦁֊⦁₌᳐੭💬");
-            promote(early)
-        },
-        |buddy| {
-            console::info!("selected page allocator: Buddy");
-            console::flavor!("[Buddy] Yayyy~!"; "˶ᗜᜊᗜ˶");
-            promote(buddy_allocator(buddy))
-        },
-    );
+    let allocator: &'static dyn PageAllocator = buddy::Buddy::new(early_allocator(block))
+        .map_or_else(
+            |early| {
+                console::warn!("Buddy initialization failed"; "Buddy's having a bad day...");
+                console::info!("selected early allocator");
+                console::flavor!("[Early] Oh... me?"; "₌᳐⦁֊⦁₌᳐੭💬");
+                promote(early)
+            },
+            |buddy| {
+                console::info!("selected page allocator: Buddy");
+                console::flavor!("[Buddy] Yayyy~!"; "˶ᗜᜊᗜ˶");
+                promote(buddy_allocator(buddy))
+            },
+        );
 
     page_allocator::publish(allocator);
 
