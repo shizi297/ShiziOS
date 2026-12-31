@@ -4,7 +4,7 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 
 use crate::cache::Cache;
-use crate::config::{ArchConfig, read_arch, read_arch_config};
+use crate::config::{ArchConfig, BuildProfile, read_arch, read_arch_config, read_profile};
 use crate::iso;
 use crate::repo_root;
 
@@ -40,6 +40,7 @@ pub(crate) fn boot(force: bool) -> Result<PathBuf> {
 /// 构建目标架构的内核二进制
 pub(crate) fn build_kernel(root: &Path, config: &ArchConfig) -> Result<PathBuf> {
     let dir = root.join("kernel");
+    let profile = read_profile(root)?;
 
     if !dir.exists() {
         bail!("kernel workspace not found: {}", dir.display());
@@ -57,16 +58,22 @@ pub(crate) fn build_kernel(root: &Path, config: &ArchConfig) -> Result<PathBuf> 
     rustflags.push(format!("link-arg=-T{}", linker.display()));
     rustflags.push(format!("--remap-path-prefix={}=src/", root.display()));
 
+    let mut cargo_args = vec![
+        "build",
+        "--message-format=json-render-diagnostics",
+        "--target",
+        config.triple.as_str(),
+    ];
+
+    if matches!(profile, BuildProfile::Release) {
+        cargo_args.push("--release");
+    }
+
     let output = cargo_tool()?
         .current_dir(&dir)
         .env_remove("RUSTFLAGS")
         .env("CARGO_ENCODED_RUSTFLAGS", rustflags.join("\x1f"))
-        .args([
-            "build",
-            "--message-format=json-render-diagnostics",
-            "--target",
-            &config.triple,
-        ])
+        .args(&cargo_args)
         .stderr(Stdio::inherit())
         .output()
         .context("failed to run cargo")?;
