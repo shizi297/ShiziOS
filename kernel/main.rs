@@ -5,6 +5,15 @@ use arch_init::init;
 use arch_serial::{EarlySerial, EarlySerialKind, NS16550_CLOCK, Serial};
 use boot::BootInfo;
 
+/// 内核启动横幅
+const BANNER: &str = concat!(
+    "   _____ __    _       _ ____  _____\r\n",
+    "  / ___// /_  (_)___  (_) __ \\/ ___/\r\n",
+    "  \\__ \\/ __ \\/ /_  / / / / / /\\__ \\\r\n",
+    " ___/ / / / / / / /_/ / /_/ /___/ /\r\n",
+    "/____/_/ /_/_/ /___/_/\\____//____/\r\n",
+);
+
 /// 内核入口，由引导协议直接跳转到这里
 #[unsafe(no_mangle)]
 pub extern "C" fn _start() -> ! {
@@ -32,6 +41,7 @@ fn kmain(info: BootInfo) -> ! {
     };
     console::set_backend(backend);
 
+    console::info!("{}", BANNER);
     console::info!("ShiziOS: kernel entered");
     console::flavor!("[Kernel] Ehh~?");
     console::flavor!("[Kernel] Am I up?"; "(๑•̀ㅂ•́)و✧");
