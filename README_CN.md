@@ -52,6 +52,16 @@ cargo xtask run
 cargo xtask run --iso build/shizios.iso
 ```
 
+构建 profile 保存在 `build.toml` 中，默认是 `debug`。要构建并运行 release 内核：
+
+```bash
+cargo xtask config --profile release
+cargo xtask make boot
+cargo xtask run --iso build/shizios.iso
+```
+
+debug 和 release 共用 `build/shizios.iso`；切换 profile 后，下一次构建会在需要时覆盖它。
+
 串口日志中包含 kaomoji 和 emoji。只有当你通过终端查看串口输出，并且终端无法正确显示这些字符时，才需要关闭它们：
 
 ```bash
@@ -60,7 +70,15 @@ cargo xtask config --log-kaomoji=false
 
 如果通过系统内部的图形界面查看日志，或者在终端中显示正常，则不需要调整这一项。
 
-目标架构和日志等配置通过 `cargo xtask config` 修改。完整命令和选项见 `cargo xtask --help`，外部工具依赖见 `cargo xtask deps`。
+如果只想看到不带风格化消息和 kaomoji 的纯文本内核日志，可以同时关闭两项：
+
+```bash
+cargo xtask config --log-flavor=false --log-kaomoji=false
+```
+
+这只会改变内核日志内容，不会影响 `xtask` 和 Limine 的输出。
+
+目标架构、构建 profile 和日志等配置通过 `cargo xtask config` 修改。完整命令和选项见 `cargo xtask --help`，外部工具依赖见 `cargo xtask deps`。
 
 ## 项目主页
 

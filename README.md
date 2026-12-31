@@ -52,6 +52,16 @@ When an ISO already exists, it can be run directly:
 cargo xtask run --iso build/shizios.iso
 ```
 
+The build profile is stored in `build.toml`. The default is `debug`. To build and run a release kernel:
+
+```bash
+cargo xtask config --profile release
+cargo xtask make boot
+cargo xtask run --iso build/shizios.iso
+```
+
+Debug and release builds share `build/shizios.iso`; changing the profile causes the next build to replace it when needed.
+
 Serial logs contain kaomoji and emoji. You only need to disable them if you view serial output in a terminal and it cannot render these characters correctly:
 
 ```bash
@@ -60,7 +70,15 @@ cargo xtask config --log-kaomoji=false
 
 If you view logs through the system's internal graphical interface, or your terminal renders them correctly, no change to this setting is needed.
 
-Target architecture, logging, and other settings are configured with `cargo xtask config`. See `cargo xtask --help` for all commands and options, and `cargo xtask deps` for external tool dependencies.
+If you want plain kernel logs without flavored messages or kaomoji, disable both:
+
+```bash
+cargo xtask config --log-flavor=false --log-kaomoji=false
+```
+
+This only changes kernel log content; `xtask` and Limine output is not affected.
+
+Target architecture, build profile, logging, and other settings are configured with `cargo xtask config`. See `cargo xtask --help` for all commands and options, and `cargo xtask deps` for external tool dependencies.
 
 ## Project home
 
