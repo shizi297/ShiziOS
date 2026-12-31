@@ -7,7 +7,7 @@ use core::ptr::NonNull;
 
 use arch_address::{HhdmAddr, PhysAddr};
 
-use crate::memory::{PAGE_SIZE, Pfn, phys_from_hhdm_ptr, phys_to_virt};
+use crate::memory::{PAGE_SIZE, Pfn, phys_from_hhdm_ptr};
 use crate::page_allocator::{self, OwnedPage};
 use crate::slab::{ObjectSize, Slab};
 
@@ -131,7 +131,7 @@ fn uses_page_allocator(layout: Layout, flags: AllocFlags) -> bool {
 /// 内核分配器的拥有型分配结果
 pub struct PhysAllocation {
     /// 分配的 HHDM 起始地址
-    ptr: NonNull<u8>,
+    ptr: HhdmAddr,
 
     /// 本次申请的范围和对齐
     layout: Layout,
@@ -150,18 +150,18 @@ impl PhysAllocation {
     /// `layout` 和 `flags` 必须与分配时一致
     ///
     /// 调用者必须当前持有这份分配的一份引用
-    pub(crate) unsafe fn from_raw(ptr: NonNull<u8>, layout: Layout, flags: AllocFlags) -> Self {
+    pub unsafe fn from_raw(ptr: HhdmAddr, layout: Layout, flags: AllocFlags) -> Self {
         Self { ptr, layout, flags }
     }
 
     /// 分配范围的 HHDM 地址
     pub fn hhdm(&self) -> HhdmAddr {
-        phys_to_virt(self.phys())
+        self.ptr
     }
 
     /// 分配范围的物理地址
     pub fn phys(&self) -> PhysAddr {
-        phys_from_hhdm_ptr(self.ptr.as_ptr().cast_const())
+        self.ptr.to_phys()
     }
 
     /// 本次申请的范围和对齐
@@ -189,15 +189,17 @@ impl Drop for PhysAllocation {
 /// `ptr`、`layout` 和 `flags` 必须描述一份仍然有效的分配
 ///
 /// 调用者必须交出这份分配的一份引用
-unsafe fn deallocate(ptr: NonNull<u8>, layout: Layout, flags: AllocFlags) {
+unsafe fn deallocate(ptr: HhdmAddr, layout: Layout, flags: AllocFlags) {
     if uses_page_allocator(layout, flags) {
-        let phys = phys_from_hhdm_ptr(ptr.as_ptr().cast_const());
-        let pfn = Pfn::from_phys(phys).expect("unaligned allocation");
+        let pfn = Pfn::from_phys(ptr.to_phys()).expect("unaligned allocation");
 
         // SAFETY: 调用者保证这是一份有效的页分配
         let page = unsafe { OwnedPage::from_pfn(pfn, layout) };
         drop(page);
     } else {
+        // SAFETY: 调用者保证这是一份有效的 slab 分配
+        let ptr = unsafe { NonNull::new_unchecked(ptr.as_mut_ptr::<u8>()) };
+
         // SAFETY: 调用者保证这是一份有效的 slab 分配
         unsafe { SMALL_ALLOCATOR.deallocate(ptr, layout) };
     }
@@ -214,11 +216,13 @@ impl KernelAllocator<Phys> {
     pub fn alloc(layout: Layout, flags: AllocFlags) -> Result<PhysAllocation, AllocError> {
         let ptr = if uses_page_allocator(layout, flags) {
             let page = page_allocator::alloc(layout)?;
-            let ptr = page.hhdm().as_mut_ptr::<u8>();
+            let ptr = page.hhdm();
             core::mem::forget(page);
-            NonNull::new(ptr).ok_or(AllocError)?
+            ptr
         } else {
-            SMALL_ALLOCATOR.allocate(layout)?.cast()
+            let ptr: NonNull<u8> = SMALL_ALLOCATOR.allocate(layout)?.cast();
+
+            phys_from_hhdm_ptr(ptr.as_ptr().cast_const()).to_hhdm()
         };
 
         // SAFETY: 刚分配得到一份当前有效的分配
@@ -235,8 +239,7 @@ impl KernelAllocator<Phys> {
             return None;
         }
 
-        let phys = phys_from_hhdm_ptr(allocation.ptr.as_ptr().cast_const());
-        let pfn = Pfn::from_phys(phys).expect("unaligned allocation");
+        let pfn = Pfn::from_phys(allocation.ptr.to_phys()).expect("unaligned allocation");
 
         // SAFETY: SHARED 分配由页分配器提供，且 allocation 持有一份有效引用
         let page = unsafe { page_allocator::retain(pfn, allocation.layout) };
@@ -259,8 +262,7 @@ impl KernelAllocator<Phys> {
             return None;
         }
 
-        let phys = phys_from_hhdm_ptr(allocation.ptr.as_ptr().cast_const());
-        let pfn = Pfn::from_phys(phys).expect("unaligned allocation");
+        let pfn = Pfn::from_phys(allocation.ptr.to_phys()).expect("unaligned allocation");
 
         Some(page_allocator::refcount(pfn, allocation.layout))
     }
@@ -281,11 +283,11 @@ unsafe impl GlobalAlloc for GlobalAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         match KernelAllocator::<Phys>::alloc(layout, AllocFlags::default()) {
             Ok(allocation) => {
-                let ptr = allocation.ptr;
+                let ptr = allocation.hhdm().as_mut_ptr::<u8>();
 
                 // 所有权改由裸指针路径持有
                 core::mem::forget(allocation);
-                ptr.as_ptr()
+                ptr
             }
             Err(_) => core::ptr::null_mut(),
         }
@@ -295,6 +297,9 @@ unsafe impl GlobalAlloc for GlobalAllocator {
         let Some(ptr) = NonNull::new(ptr) else {
             return;
         };
+
+        // SAFETY: 调用者保证 ptr 来自同一分配器的 alloc，且 layout 与分配时一致
+        let ptr = phys_from_hhdm_ptr(ptr.as_ptr().cast_const()).to_hhdm();
 
         // SAFETY: 调用者保证 ptr 来自同一分配器的 alloc，且 layout 与分配时一致
         let allocation = unsafe { PhysAllocation::from_raw(ptr, layout, AllocFlags::default()) };
