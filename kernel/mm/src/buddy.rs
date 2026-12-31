@@ -353,15 +353,7 @@ impl Buddy {
             // 合并后的块插入最终 order 的链表
             let (base, merged_order) = self.merge_blocks(start, order);
             self.insert_free(Pfn::new(base), merged_order);
-        } else {
-            self.rebuild_free_lists()
-                .expect("free: rebuilding free lists failed");
         }
-    }
-
-    fn rebuild_free_lists(&mut self) -> Option<()> {
-        self.free_lists = [None; MAX_ORDER + 1];
-        self.build_free_lists()
     }
 
     /// 将一个空闲块拆成两个低一阶的块
