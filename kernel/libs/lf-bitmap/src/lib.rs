@@ -1,6 +1,6 @@
 //! 内核通用位图
 //!
-//! 存储由调用者提供，Bitmap 只借用 `&mut [u64]`，库本身不分配内存
+//! 存储由调用者提供，Bitmap 借用 `&mut [u64]`，AtomicBitmap 借用 `&[AtomicU64]`
 //! 不变量：bits 之后的所有位恒为 0，包括多给的整字
 
 #![cfg_attr(not(test), no_std)]
@@ -8,6 +8,7 @@
 
 use core::cell::Cell;
 use core::iter::from_fn;
+use core::sync::atomic::{AtomicU64, Ordering};
 
 mod sealed {
     pub trait Sealed {}
@@ -89,6 +90,12 @@ pub struct Bitmap<'a> {
     bits: usize,
 }
 
+/// 原子位图，允许多个 CPU 通过共享引用并发置位
+pub struct AtomicBitmap<'a> {
+    words: &'a [AtomicU64],
+    bits: usize,
+}
+
 /// 一次命中的写句柄
 #[derive(Clone, Copy)]
 pub struct Marker<'a> {
@@ -128,6 +135,68 @@ struct ScanState {
     base: usize,
     candidates: u64,
     first: bool,
+}
+
+trait WordLoad {
+    fn load(&self, word: usize) -> u64;
+}
+
+trait WordAccess: WordLoad {
+    fn store(&mut self, word: usize, value: u64);
+    fn or(&mut self, word: usize, mask: u64);
+    fn and(&mut self, word: usize, mask: u64);
+}
+
+struct PlainRead<'a>(&'a [u64]);
+
+struct PlainAccess<'a>(&'a mut [u64]);
+
+struct AtomicAccess<'a>(&'a [AtomicU64]);
+
+impl WordLoad for PlainRead<'_> {
+    fn load(&self, word: usize) -> u64 {
+        self.0[word]
+    }
+}
+
+impl WordLoad for PlainAccess<'_> {
+    fn load(&self, word: usize) -> u64 {
+        self.0[word]
+    }
+}
+
+impl WordAccess for PlainAccess<'_> {
+    fn store(&mut self, word: usize, value: u64) {
+        self.0[word] = value;
+    }
+
+    fn or(&mut self, word: usize, mask: u64) {
+        self.0[word] |= mask;
+    }
+
+    fn and(&mut self, word: usize, mask: u64) {
+        self.0[word] &= mask;
+    }
+}
+
+impl WordLoad for AtomicAccess<'_> {
+    fn load(&self, word: usize) -> u64 {
+        self.0[word].load(Ordering::Acquire)
+    }
+}
+
+impl WordAccess for AtomicAccess<'_> {
+    fn store(&mut self, word: usize, value: u64) {
+        self.0[word].store(value, Ordering::Release);
+    }
+
+    fn or(&mut self, word: usize, mask: u64) {
+        self.0[word].fetch_or(mask, Ordering::AcqRel);
+    }
+
+    fn and(&mut self, word: usize, mask: u64) {
+        self.0[word].fetch_and(mask, Ordering::AcqRel);
+    }
 }
 
 impl ScanState {
@@ -200,35 +269,23 @@ impl<'a> Bitmap<'a> {
 
     /// 已置位的位数
     pub fn count_ones(&self) -> usize {
-        self.words
-            .iter()
-            .map(|word| word.count_ones() as usize)
-            .sum()
+        let access = PlainRead(&*self.words);
+
+        count_ones(&access, self.bits)
     }
 
     /// 读第 i 位，越界返回 None
     pub fn get(&self, i: usize) -> Option<bool> {
-        if i >= self.bits {
-            return None;
-        }
-        Some((self.words[i / 64] >> (i % 64)) & 1 != 0)
+        let access = PlainRead(&*self.words);
+
+        get_bit(&access, self.bits, i)
     }
 
     /// 写第 i 位，越界返回 None
     pub fn set(&mut self, i: usize, value: bool) -> Option<()> {
-        if i >= self.bits {
-            return None;
-        }
+        let mut access = PlainAccess(&mut *self.words);
 
-        let word = &mut self.words[i / 64];
-        let mask = 1u64 << (i % 64);
-
-        if value {
-            *word |= mask;
-        } else {
-            *word &= !mask;
-        }
-        Some(())
+        set_bit(&mut access, self.bits, i, value)
     }
 
     /// 取区间 [from, to)，to 越界返回 None
@@ -249,13 +306,13 @@ impl<'a> Bitmap<'a> {
     pub fn scan<'s, K: Kind>(&'s self, from: usize) -> impl Iterator<Item = usize> + 's {
         let bits = self.bits;
         let want = K::WANT;
-        let words = &*self.words;
+        let access = PlainRead(&*self.words);
         let from = from.min(bits);
         let mut state = ScanState::new(from);
 
         from_fn(move || {
             state
-                .next(bits, from, want, |i| words[i])
+                .next(bits, from, want, |i| access.load(i))
                 .map(|(pos, _, _)| pos)
         })
     }
@@ -283,6 +340,108 @@ impl<'a> Bitmap<'a> {
                         },
                     )
                 })
+        })
+    }
+}
+
+impl<'a> AtomicBitmap<'a> {
+    /// 接管 words，有效位数为 bits
+    ///
+    /// bits 超过容量时返回 None
+    fn new(words: &'a [AtomicU64], bits: usize) -> Option<Self> {
+        let capacity = words.len().checked_mul(64)?;
+
+        if bits > capacity {
+            return None;
+        }
+
+        Some(Self { words, bits })
+    }
+
+    /// 接管 words 并清零
+    ///
+    /// bits 超过容量时返回 None
+    pub fn init_zero(words: &'a [AtomicU64], bits: usize) -> Option<Self> {
+        let bitmap = Self::new(words, bits)?;
+
+        bitmap.clear();
+        Some(bitmap)
+    }
+
+    /// 有效位数
+    pub fn bits(&self) -> usize {
+        self.bits
+    }
+
+    /// 清空所有字
+    pub fn clear(&self) {
+        let mut access = AtomicAccess(self.words);
+
+        for word in 0..self.words.len() {
+            access.store(word, 0);
+        }
+    }
+
+    /// 已置位的位数
+    pub fn count_ones(&self) -> usize {
+        let access = AtomicAccess(self.words);
+
+        count_ones(&access, self.bits)
+    }
+
+    /// 读第 i 位，越界返回 None
+    pub fn get(&self, i: usize) -> Option<bool> {
+        let access = AtomicAccess(self.words);
+
+        get_bit(&access, self.bits, i)
+    }
+
+    /// 写第 i 位，越界返回 None
+    pub fn set(&self, i: usize, value: bool) -> Option<()> {
+        let mut access = AtomicAccess(self.words);
+
+        set_bit(&mut access, self.bits, i, value)
+    }
+
+    /// 从 from 起升序产出所有匹配 K 的位置
+    pub fn scan<'s, K: Kind>(&'s self, from: usize) -> impl Iterator<Item = usize> + 's {
+        let bits = self.bits;
+        let want = K::WANT;
+        let access = AtomicAccess(self.words);
+        let from = from.min(bits);
+        let mut state = ScanState::new(from);
+
+        from_fn(move || {
+            state
+                .next(bits, from, want, |i| access.load(i))
+                .map(|(pos, _, _)| pos)
+        })
+    }
+
+    /// 所有 target 中置位的位是否都已置位
+    pub fn all_set(&self, target: &[u64]) -> bool {
+        if target.len() > self.words.len() {
+            return false;
+        }
+
+        let access = AtomicAccess(self.words);
+        let full = self.bits / 64;
+        let rem = self.bits % 64;
+
+        target.iter().enumerate().all(|(word, target_word)| {
+            let valid = if word < full {
+                u64::MAX
+            } else if word == full && rem != 0 {
+                low_mask(rem)
+            } else {
+                0
+            };
+
+            if target_word & !valid != 0 {
+                return false;
+            }
+
+            access.load(word) & target_word == *target_word
         })
     }
 }
@@ -355,6 +514,49 @@ impl<'a> Bits<'a> {
 }
 
 #[inline]
+fn get_bit<L: WordLoad>(access: &L, bits: usize, i: usize) -> Option<bool> {
+    if i >= bits {
+        return None;
+    }
+
+    Some((access.load(i / 64) >> (i % 64)) & 1 != 0)
+}
+
+#[inline]
+fn set_bit<A: WordAccess>(access: &mut A, bits: usize, i: usize, value: bool) -> Option<()> {
+    if i >= bits {
+        return None;
+    }
+
+    let word = i / 64;
+    let mask = 1u64 << (i % 64);
+
+    if value {
+        access.or(word, mask);
+    } else {
+        access.and(word, !mask);
+    }
+
+    Some(())
+}
+
+fn count_ones<L: WordLoad>(access: &L, bits: usize) -> usize {
+    let full = bits / 64;
+    let rem = bits % 64;
+    let mut count = 0;
+
+    for word in 0..full {
+        count += access.load(word).count_ones() as usize;
+    }
+
+    if rem != 0 {
+        count += (access.load(full) & low_mask(rem)).count_ones() as usize;
+    }
+
+    count
+}
+
+#[inline]
 const fn low_mask(bits: usize) -> u64 {
     if bits >= 64 {
         u64::MAX
@@ -375,6 +577,7 @@ fn write_bits(word: &mut u64, mask: u64, value: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use core::sync::atomic::AtomicU64;
 
     fn zeros(words: usize) -> Vec<u64> {
         vec![0; words]
@@ -479,5 +682,59 @@ mod tests {
         }
 
         assert_eq!(out, vec![1, 3, 64]);
+    }
+
+    #[test]
+    fn atomic_init_zero_and_bounds() {
+        let words = [
+            AtomicU64::new(u64::MAX),
+            AtomicU64::new(u64::MAX),
+            AtomicU64::new(u64::MAX),
+        ];
+        let bm = AtomicBitmap::init_zero(&words, 130).unwrap();
+
+        assert_eq!(bm.count_ones(), 0);
+        assert_eq!(bm.get(0), Some(false));
+        assert_eq!(bm.get(130), None);
+        assert!(bm.set(129, true).is_some());
+        assert!(bm.set(130, true).is_none());
+        assert_eq!(bm.get(129), Some(true));
+    }
+
+    #[test]
+    fn atomic_set_and_all_set() {
+        let words = [AtomicU64::new(0), AtomicU64::new(0)];
+        let bm = AtomicBitmap::init_zero(&words, 70).unwrap();
+
+        for i in [0, 63, 64, 69] {
+            assert!(bm.set(i, true).is_some());
+        }
+
+        let mut target = [(1u64 << 0) | (1u64 << 63), (1u64 << 0) | (1u64 << 5)];
+
+        assert!(bm.all_set(&target));
+        target[0] |= 1u64 << 1;
+        assert!(!bm.all_set(&target));
+    }
+
+    #[test]
+    fn atomic_concurrent_set() {
+        let words = [AtomicU64::new(0), AtomicU64::new(0)];
+        let bm = AtomicBitmap::init_zero(&words, 70).unwrap();
+        let bitmap = &bm;
+
+        std::thread::scope(|scope| {
+            for i in [0, 1, 63, 64, 69] {
+                scope.spawn(move || {
+                    assert!(bitmap.set(i, true).is_some());
+                });
+            }
+        });
+
+        assert_eq!(bm.count_ones(), 5);
+        assert_eq!(
+            bm.scan::<One>(0).collect::<Vec<_>>(),
+            vec![0, 1, 63, 64, 69]
+        );
     }
 }
