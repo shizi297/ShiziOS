@@ -9,7 +9,6 @@ use core::fmt::Write as _;
 
 use lf_sync_irq::SpinLockIrq;
 
-pub use panic::set_smp_ready;
 pub use serial::SerialBackend;
 
 /// 日志级别
@@ -297,7 +296,7 @@ macro_rules! trace {
 
 /// panic 路径不拿锁，直接读同一个后端
 pub(crate) fn panic_write_str(text: &str) {
-    // SAFETY: panic 路径由 SMP 状态变量明确选中，允许直接绕过控制台锁
+    // SAFETY: panic 路径允许直接绕过控制台锁
     let backend = unsafe { BACKEND.get_unchecked() };
 
     if let Some(backend) = *backend {
@@ -307,7 +306,7 @@ pub(crate) fn panic_write_str(text: &str) {
 }
 
 pub(crate) fn panic_print(args: fmt::Arguments<'_>) {
-    // SAFETY: panic 路径由 SMP 状态变量明确选中，允许直接绕过控制台锁
+    // SAFETY: panic 路径允许直接绕过控制台锁
     let backend = unsafe { BACKEND.get_unchecked() };
 
     if let Some(backend) = *backend {

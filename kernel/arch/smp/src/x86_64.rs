@@ -4,9 +4,8 @@ use crate::{SmpIrq, SmpIrqMessage, SmpIrqTarget};
 pub struct X86_64SmpIrq;
 
 impl SmpIrq for X86_64SmpIrq {
-    /// 调用前必须确保 LAPIC 已初始化
-    fn send_irq(_target: SmpIrqTarget, _message: SmpIrqMessage) {
-        // LAPIC 初始化后再实现
-        unimplemented!()
+    fn send_irq(_target: SmpIrqTarget, _message: SmpIrqMessage) -> Option<()> {
+        // LAPIC 尚未接入，暂不发送 IPI
+        None
     }
 }

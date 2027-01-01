@@ -30,5 +30,8 @@ pub enum SmpIrqMessage {
 
 /// 跨 CPU 中断发送接口
 pub trait SmpIrq {
-    fn send_irq(target: SmpIrqTarget, message: SmpIrqMessage);
+    /// 发送 IPI
+    ///
+    /// 没有实际发送时返回 None
+    fn send_irq(target: SmpIrqTarget, message: SmpIrqMessage) -> Option<()>;
 }
