@@ -88,6 +88,10 @@ struct RunArgs {
     #[arg(long, conflicts_with = "kvm", help = "Force TCG")]
     tcg: bool,
 
+    /// 只使用串口，不打开图形窗口
+    #[arg(long, help = "Disable the graphical window")]
+    headless: bool,
+
     /// 额外传递给 QEMU 的参数
     #[arg(
         long,

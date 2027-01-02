@@ -1,4 +1,9 @@
-[x86_64]
+[x86_64.base]
 machine = "q35"
-cpu = "max"
 rtc = "clock=host,driftfix=slew"
+
+[x86_64.tcg]
+cpu = "max"
+
+[x86_64.kvm]
+cpu = "host"

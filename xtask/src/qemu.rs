@@ -19,11 +19,38 @@ fn qemu_tool() -> Result<std::process::Command> {
     cmd!("run", "qemu-system-<arch>", "<arch>" = qemu_arch,)
 }
 
+/// 按 shell 规则转义单个参数
+fn shell_quote(value: &str) -> String {
+    if value.is_empty() {
+        return "''".to_string();
+    }
+
+    if value
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b"_@%+=:,./-".contains(&byte))
+    {
+        return value.to_string();
+    }
+
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// 打印实际传给 QEMU 的命令
+fn print_command(command: &std::process::Command) {
+    let mut line = shell_quote(&command.get_program().to_string_lossy());
+
+    for arg in command.get_args() {
+        line.push(' ');
+        line.push_str(&shell_quote(&arg.to_string_lossy()));
+    }
+
+    println!("qemu: {line}");
+}
+
 /// 使用给定 ISO 启动 QEMU
 pub(crate) fn run(args: &RunArgs, iso: &Path) -> Result<()> {
     let root = repo_root();
     let arch = read_arch(&root)?;
-    let qemu_args = read_qemu_args(&root, &arch)?;
 
     let accel = if args.tcg {
         "tcg"
@@ -41,6 +68,8 @@ pub(crate) fn run(args: &RunArgs, iso: &Path) -> Result<()> {
     } else {
         "tcg"
     };
+
+    let qemu_args = read_qemu_args(&root, &arch, accel)?;
 
     if !iso.is_file() {
         bail!("ISO file not found: {}", iso.display());
@@ -80,16 +109,17 @@ pub(crate) fn run(args: &RunArgs, iso: &Path) -> Result<()> {
         .arg("-drive")
         .arg(format!("file={},media=cdrom", iso.display()));
 
-    command.args(["-net", "none", "-serial", "stdio", "-display", "none"]);
+    command.args(["-net", "none", "-serial", "stdio"]);
+
+    if args.headless {
+        command.args(["-display", "none"]);
+    }
 
     if !args.cmd.is_empty() {
         command.args(&args.cmd);
     }
 
-    println!(
-        "qemu: {} -smp {} -m {} -accel {}",
-        qemu_program, args.smp, args.mem, accel
-    );
+    print_command(&command);
     let status = command
         .status()
         .with_context(|| format!("failed to run {}", qemu_program))?;

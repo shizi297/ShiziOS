@@ -131,30 +131,36 @@ pub(crate) fn read_arch_config(
     let doc: toml::Value =
         toml::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
 
-    let triple = doc
+    let base = doc
+        .get("base")
+        .and_then(|value| value.as_table())
+        .with_context(|| format!("{} has no [base] table", path.display()))?;
+    let triple = base
         .get("triple")
         .and_then(|value| value.as_str())
-        .with_context(|| format!("{} has no triple", path.display()))?
+        .with_context(|| format!("{} has no [base].triple", path.display()))?
         .to_string();
-    let linker = doc
+    let linker = base
         .get("linker")
         .and_then(|value| value.as_str())
-        .with_context(|| format!("{} has no linker", path.display()))?
+        .with_context(|| format!("{} has no [base].linker", path.display()))?
         .to_string();
-    let rustflags = doc
-        .get(profile.as_str())
-        .and_then(|value| value.get("rustflags"))
-        .or_else(|| doc.get("rustflags"))
-        .and_then(|value| value.as_array())
-        .with_context(|| format!("{} has no [{}].rustflags", path.display(), profile.as_str()))?
-        .iter()
-        .map(|value| {
-            value
-                .as_str()
-                .map(str::to_string)
-                .with_context(|| format!("{} has a non-string rustflag", path.display()))
-        })
-        .collect::<Result<Vec<_>>>()?;
+
+    let read_rustflags = |section: &str| -> Result<Vec<String>> {
+        doc.get(section)
+            .and_then(|value| value.get("rustflags"))
+            .and_then(|value| value.as_array())
+            .with_context(|| format!("{} has no [{section}].rustflags", path.display()))?
+            .iter()
+            .map(|value| {
+                value.as_str().map(str::to_string).with_context(|| {
+                    format!("{} [{section}].rustflags has a non-string", path.display())
+                })
+            })
+            .collect()
+    };
+    let mut rustflags = read_rustflags("base")?;
+    rustflags.extend(read_rustflags(profile.as_str())?);
 
     Ok(ArchConfig {
         triple,
@@ -163,8 +169,8 @@ pub(crate) fn read_arch_config(
     })
 }
 
-/// 读取根目录 qemu.toml 中指定架构的 QEMU 参数
-pub(crate) fn read_qemu_args(root: &Path, arch: &str) -> Result<Vec<String>> {
+/// 读取根目录 qemu.toml 中指定架构和加速器的 QEMU 参数
+pub(crate) fn read_qemu_args(root: &Path, arch: &str, accel: &str) -> Result<Vec<String>> {
     let path = root.join("qemu.toml");
     let text = fs::read_to_string(&path).with_context(|| format!("read {}", path.display()))?;
     let doc: toml::Value =
@@ -173,10 +179,23 @@ pub(crate) fn read_qemu_args(root: &Path, arch: &str) -> Result<Vec<String>> {
         .get(arch)
         .and_then(|value| value.as_table())
         .with_context(|| format!("{} has no [{arch}] table", path.display()))?;
+    let base = table
+        .get("base")
+        .and_then(|value| value.as_table())
+        .with_context(|| format!("{} has no [{arch}.base] table", path.display()))?;
+    let specific = table
+        .get(accel)
+        .and_then(|value| value.as_table())
+        .with_context(|| format!("{} has no [{arch}.{accel}] table", path.display()))?;
+    let mut merged = base.clone();
+
+    for (key, value) in specific {
+        merged.insert(key.clone(), value.clone());
+    }
 
     let mut args = Vec::new();
 
-    for (key, value) in table {
+    for (key, value) in &merged {
         let value = value
             .as_str()
             .with_context(|| format!("{} [{arch}].{key} must be a string", path.display()))?;
