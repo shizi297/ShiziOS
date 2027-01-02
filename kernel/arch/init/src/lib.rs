@@ -43,6 +43,4 @@ pub struct CpuSummary {
     pub arch: &'static str,
     pub hypervisor: Option<HypervisorKind>,
     pub kvm: bool,
-    pub smep: bool,
-    pub smap: bool,
 }

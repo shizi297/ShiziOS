@@ -65,8 +65,6 @@ fn kmain(info: BootInfo) -> ! {
         None => console::info!("hypervisor: none"),
     }
     console::info!("kvm: {}", cpu.kvm);
-    console::info!("smep: {}", cpu.smep);
-    console::info!("smap: {}", cpu.smap);
 
     // 内存
     console::info!("physical base: {:#x}", info.kernel.physical_base);

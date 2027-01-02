@@ -53,10 +53,10 @@ pub fn init() -> Option<CpuSummary> {
     let smap = extended.has_smap();
 
     if !smep {
-        console::warn!("SMEP unavailable, continuing without SMEP");
+        console::info!("SMEP unavailable, continuing without SMEP");
     }
     if !smap {
-        console::warn!("SMAP unavailable, continuing without SMAP");
+        console::info!("SMAP unavailable, continuing without SMAP");
     }
 
     if Cr4::read().contains(Cr4Flags::L5_PAGING) {
@@ -125,8 +125,6 @@ pub fn init() -> Option<CpuSummary> {
         arch: "x86_64",
         hypervisor,
         kvm,
-        smep,
-        smap,
     })
 }
 
