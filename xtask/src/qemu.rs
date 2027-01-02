@@ -80,15 +80,7 @@ pub(crate) fn run(args: &RunArgs, iso: &Path) -> Result<()> {
         .arg("-drive")
         .arg(format!("file={},media=cdrom", iso.display()));
 
-    command.args([
-        "-net",
-        "none",
-        "-serial",
-        "stdio",
-        "-display",
-        "none",
-        "-no-reboot",
-    ]);
+    command.args(["-net", "none", "-serial", "stdio", "-display", "none"]);
 
     if !args.cmd.is_empty() {
         command.args(&args.cmd);
