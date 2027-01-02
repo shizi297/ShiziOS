@@ -17,7 +17,8 @@ pub(crate) fn cargo_tool() -> Result<Command> {
 pub(crate) fn boot(force: bool) -> Result<PathBuf> {
     let root = repo_root();
     let arch = read_arch(&root)?;
-    let config = read_arch_config(&root, &arch)?;
+    let profile = read_profile(&root)?;
+    let config = read_arch_config(&root, &arch, profile)?;
     println!("target: {arch} ({})", config.triple);
 
     // 先构建内核，再从缓存中取 Limine 启动文件

@@ -251,7 +251,8 @@ fn run() -> Result<()> {
                 }
                 let root = repo_root();
                 let arch = config::read_arch(&root)?;
-                let arch_config = config::read_arch_config(&root, &arch)?;
+                let profile = config::read_profile(&root)?;
+                let arch_config = config::read_arch_config(&root, &arch, profile)?;
                 let kernel = build::build_kernel(&root, &arch_config)?;
                 println!("kernel: {}", kernel.display());
                 Ok(())

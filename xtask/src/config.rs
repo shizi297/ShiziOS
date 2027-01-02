@@ -110,7 +110,11 @@ pub(crate) fn read_profile(root: &Path) -> Result<BuildProfile> {
         .with_context(|| format!("{} [build].profile is invalid", path.display()))
 }
 
-pub(crate) fn read_arch_config(root: &Path, arch: &str) -> Result<ArchConfig> {
+pub(crate) fn read_arch_config(
+    root: &Path,
+    arch: &str,
+    profile: BuildProfile,
+) -> Result<ArchConfig> {
     let path = arch_config_path(root, arch);
     let text = fs::read_to_string(&path).with_context(|| {
         let available = available_archs(root);
@@ -138,9 +142,11 @@ pub(crate) fn read_arch_config(root: &Path, arch: &str) -> Result<ArchConfig> {
         .with_context(|| format!("{} has no linker", path.display()))?
         .to_string();
     let rustflags = doc
-        .get("rustflags")
+        .get(profile.as_str())
+        .and_then(|value| value.get("rustflags"))
+        .or_else(|| doc.get("rustflags"))
         .and_then(|value| value.as_array())
-        .with_context(|| format!("{} has no rustflags", path.display()))?
+        .with_context(|| format!("{} has no [{}].rustflags", path.display(), profile.as_str()))?
         .iter()
         .map(|value| {
             value
@@ -225,7 +231,9 @@ pub(crate) fn run(args: ConfigArgs) -> Result<()> {
             })?,
     };
 
-    read_arch_config(&root, &arch)?;
+    let selected_profile = profile.unwrap_or(read_profile(&root)?);
+
+    read_arch_config(&root, &arch, selected_profile)?;
 
     // keep 模式按字段读取旧值，default 模式返回空值
     let old_usize = |table: &str, key: &str| -> Option<usize> {

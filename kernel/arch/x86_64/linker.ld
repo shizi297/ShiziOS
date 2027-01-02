@@ -13,8 +13,8 @@ PHDRS
 
 SECTIONS
 {
-    /* 链接基址为 0，不是实际加载地址 */
-    . = 0;
+    /* PIE 下是链接基址，非 PIE 下是实际加载基址 */
+    . = 0xffffffff80000000;
 
     .text : ALIGN(4096) {
         *(.text .text.*)
@@ -30,7 +30,7 @@ SECTIONS
     .rela.plt : { *(.rela.plt) } :rodata
 
     .dynamic : ALIGN(4096) { *(.dynamic) } :data :dynamic
-    .got : { *(.got) } :data
+    .got : ALIGN(4096) { *(.got) } :data
     .got.plt : { *(.got.plt) } :data
 
     .data : ALIGN(4096) {

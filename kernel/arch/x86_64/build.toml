@@ -1,8 +1,19 @@
 triple = "x86_64-unknown-none"
 linker = "kernel/arch/x86_64/linker.ld"
 
+[debug]
+rustflags = [
+    "-C", "relocation-model=static",
+    "-C", "code-model=kernel",
+    "-C", "link-arg=-no-pie",
+    "-C", "link-arg=--gc-sections",
+    "-C", "codegen-units=1",
+]
+
+[release]
 rustflags = [
     "-C", "relocation-model=pic",
+    "-C", "code-model=kernel",
     "-C", "link-arg=-pie",
     "-C", "link-arg=--gc-sections",
     "-C", "codegen-units=1",
